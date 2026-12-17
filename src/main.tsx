@@ -34,9 +34,10 @@ import { Assistant } from "./Assistant";
 import {
   Sun,
   Moon,
-  Clock3,
-  CalendarDays,
-  TextQuote,
+  BookMarked,
+  PanelsTopLeft,
+  Cpu,
+  Sprout,
   Ellipsis,
   Maximize,
   Minimize,
@@ -253,12 +254,20 @@ function App({ initial }: { initial: Library }) {
   );
   const doc = db.entries.find((n) => n.id === current);
   const [dark, theme] = useState(localStorage.getItem("theme") === "dark");
-  const [help, assist] = useState(window.innerWidth >= 1100);
+  const [help, setHelp] = useState(
+    window.innerWidth >= 1100 &&
+      localStorage.getItem("assistantOpen") === "true",
+  );
+  function assist(show: boolean) {
+    if (window.innerWidth >= 1100)
+      localStorage.setItem("assistantOpen", String(show));
+    setHelp(show);
+  }
   useEffect(() => {
     const wide = window.matchMedia("(min-width:1100px)");
     const drawer = window.matchMedia("(max-width:820px)");
     const reset = () => {
-      assist(wide.matches);
+      setHelp(wide.matches && localStorage.getItem("assistantOpen") === "true");
       toggle(false);
     };
     wide.addEventListener("change", reset);
@@ -365,7 +374,8 @@ function App({ initial }: { initial: Library }) {
     });
   }
   function row(i: number) {
-    const Icon = icons[i] || Folder;
+    const Icon =
+      icons[i] || [BookMarked, PanelsTopLeft, Cpu, Sprout][i - 4] || Folder;
     const label = pages[i] || db.folders[i - 4];
     const unfolded = expanded.includes(label);
     return (
@@ -387,7 +397,7 @@ function App({ initial }: { initial: Library }) {
             </button>
           )}
           <button onClick={() => nav(i)}>
-            <Icon />
+            <Icon className={i >= 4 ? "folder tone" + (i % 4) : undefined} />
             <span>{label}</span>
             <small>{scope(i).length}</small>
           </button>
@@ -467,7 +477,26 @@ function App({ initial }: { initial: Library }) {
             </div>
           </div>
           <nav>
-            {[0, 1, 2].map(row)}
+            {[0, 1].map(row)}
+            <div className="section">
+              <button className="starred" onClick={() => nav(2)}>
+                我的收藏 <ChevronRight />
+              </button>
+            </div>
+            <div className="branch favorites">
+              {active
+                .filter((n) => n.star)
+                .slice(0, 4)
+                .map((n) => (
+                  <button key={n.id} title={n.title} onClick={() => read(n)}>
+                    <Star />
+                    <span>{n.title}</span>
+                  </button>
+                ))}
+              {!active.some((n) => n.star) && (
+                <small>点击文档上方的星标收藏</small>
+              )}
+            </div>
             <div className="section">
               知识库
               <button title="新建分类" onClick={() => open("分类")}>
@@ -547,7 +576,11 @@ function App({ initial }: { initial: Library }) {
                 >
                   <Star className={doc.star ? "gold" : ""} />
                 </button>
-                <button title="编辑" onClick={() => open("编辑", doc)}>
+                <button
+                  className="editAction"
+                  title="编辑"
+                  onClick={() => open("编辑", doc)}
+                >
                   <PencilLine />
                   <span className="caption">编辑</span>
                 </button>
@@ -573,6 +606,7 @@ function App({ initial }: { initial: Library }) {
                 onClick={() => assist(true)}
               >
                 <Sparkles />
+                <span className="caption">AI 助手</span>
               </button>
             )}
             {doc && (
@@ -612,19 +646,10 @@ function App({ initial }: { initial: Library }) {
             {error && !modal && <p role="alert">{error}</p>}
             {doc ? (
               <article>
-                <div className="book">
-                  <BookOpen />
-                </div>
                 <h1>{doc.title}</h1>
                 <div className="meta">
-                  <CalendarDays />
-                  更新于 {date(doc.at)} <i /> <TextQuote />
-                  {doc.body.replace(/\s/g, "").length} 字 <i />
-                  <Clock3 />约 {Math.max(
-                    1,
-                    Math.ceil(doc.body.length / 400),
-                  )}{" "}
-                  分钟
+                  {doc.folder || "未分类"} <i /> 更新于 {date(doc.at)} <i />{" "}
+                  {doc.body.replace(/\s/g, "").length} 字
                 </div>
                 {doc.file && <Preview file={doc.file} />}
                 <div className="prose">

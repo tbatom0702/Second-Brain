@@ -5,15 +5,16 @@
   --paper: #fff;
   --rail: #f7f8fa;
   --ink: #20242d;
-  --body: #354052;
+  --body: #29313c;
   --muted: #687384;
   --line: #e6e9ef;
   --hover: #edf0f5;
-  --blue: #315fce;
-  --tint: #e7efff;
+  --blue: #1868ce;
+  --tint: #e8f1ff;
   --shadow: #23376413;
   font:
     14px "Segoe UI",
+    "Noto Sans SC",
     "Microsoft YaHei UI",
     sans-serif;
   color: var(--ink);
@@ -121,14 +122,14 @@ main {
   flex: 1;
 }
 .rail {
-  width: clamp(228px, 18vw, 290px);
+  width: clamp(240px, 18vw, 276px);
   background: var(--rail);
   border-right: 1px solid var(--line);
   padding: 0 13px;
 }
 .brand,
 .bar {
-  min-height: 58px;
+  min-height: 54px;
   flex: none;
 }
 .brand {
@@ -136,17 +137,16 @@ main {
   font-size: 17px;
   font-weight: 650;
 }
-.brand span,
-.book {
+.brand span {
   display: grid;
   place-items: center;
   border-radius: 8px;
 }
 .brand span {
-  background: #3769e6;
+  background: #20252e;
   color: white;
-  width: 29px;
-  height: 29px;
+  width: 25px;
+  height: 25px;
 }
 .brand button,
 .row small,
@@ -156,22 +156,29 @@ main {
   margin-left: auto;
 }
 .quick {
-  margin: 13px 2px 17px;
+  margin: 6px 0 0;
 }
-.quick > button,
-.quick > div > button:last-child {
-  background: var(--paper);
-  border: 1px solid var(--line);
-  box-shadow: 0 1px 2px var(--shadow);
+.quick button,
+.quick .primary {
+  background: transparent;
+  color: var(--body);
+  font-size: 14px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  width: 100%;
+  font-weight: 400;
+}
+.quick button:hover,
+.quick .primary:hover {
+  background: var(--hover);
+}
+.quick svg,
+.favorites svg {
   color: var(--muted);
 }
-.quick > button {
-  width: 100%;
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-.quick button:hover {
-  border-color: var(--blue);
+.quick > div button:last-child {
+  width: auto;
 }
 kbd {
   font:
@@ -200,18 +207,18 @@ nav,
 }
 .row {
   gap: 0;
-  margin-bottom: 3px;
+  margin-bottom: 0;
 }
 .row button:last-child,
 .branch button {
   flex: 1;
   justify-content: flex-start;
   gap: 10px;
-  padding: 9px 8px;
-  font-size: 13.5px;
+  padding: 7px 8px;
+  font-size: 14px;
 }
 .row button:first-child:not(:last-child) {
-  padding: 9px 2px;
+  padding: 7px 1px;
 }
 .row button:first-child:not(:last-child) svg {
   width: 14px;
@@ -258,10 +265,32 @@ a,
   color: var(--blue);
 }
 .section {
-  border-top: 1px solid var(--line);
-  margin: 15px 3px 6px;
-  padding: 12px 0 0 6px;
+  margin: 16px 0 2px;
+  padding-left: 8px;
   justify-content: space-between;
+  font-weight: 600;
+}
+.section .starred {
+  padding: 6px 0;
+  color: inherit;
+  font-size: inherit;
+  gap: 4px;
+}
+.starred svg {
+  width: 13px;
+}
+.row .tone0,
+.crumb svg {
+  color: #3476d6;
+}
+.row .tone1 {
+  color: #d48a30;
+}
+.row .tone2 {
+  color: #9061cc;
+}
+.row .tone3 {
+  color: #2c9975;
 }
 .branch {
   margin: 0 0 6px 9px;
@@ -270,9 +299,22 @@ a,
 }
 .branch button {
   width: 100%;
-  font-size: 13px;
-  padding-left: 10px;
+  font-size: 13.5px;
+  padding-left: 8px;
   gap: 7px;
+}
+.branch.favorites {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.favorites button {
+  color: var(--body);
+  padding-left: 8px;
+  font-size: 14px;
+}
+.favorites small {
+  padding: 8px;
 }
 .branch svg {
   width: 15px;
@@ -293,6 +335,27 @@ footer button {
   gap: 3px;
   font-size: 13px;
   position: relative;
+}
+main > .bar {
+  border-bottom: 0;
+  padding: 0 24px;
+}
+main > .bar .editAction {
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  color: var(--body);
+  font-weight: 500;
+  margin: 0 5px;
+}
+main > .bar .accent {
+  background: #196de0;
+  color: #fff;
+  padding: 6px 11px;
+  font-weight: 500;
+}
+main > .bar .accent:hover {
+  background: #125cbe;
+  color: #fff;
 }
 .bar .sep {
   width: 14px;
@@ -347,30 +410,22 @@ section {
   margin: auto;
   overflow-wrap: anywhere;
 }
-.book {
-  background: var(--tint);
-  color: var(--blue);
-  width: 46px;
-  height: 46px;
-  border-radius: 13px;
-  margin-bottom: 18px;
-}
-.book svg {
-  width: 26px;
-  height: 26px;
+article {
+  max-width: 856px;
+  padding: clamp(38px, 6vh, 78px) 48px 90px;
 }
 h1 {
-  font-size: clamp(25px, 2.35vw, 38px);
-  line-height: 1.4;
-  letter-spacing: -0.04em;
-  margin: 0 0 14px;
+  font-size: clamp(28px, 2.6vw, 38px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+  margin: 0 0 10px;
 }
 .meta {
+  font-size: 13px;
   gap: 7px;
   flex-wrap: wrap;
-  padding-bottom: 25px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 }
 .meta i {
   width: 3px;
@@ -385,11 +440,12 @@ h1 {
 .prose {
   font-size: 16px;
   color: var(--body);
-  line-height: 1.95;
+  line-height: 1.78;
 }
 .prose h2 {
-  font-size: 21px;
-  margin: 28px 0 8px;
+  font-size: 23px;
+  font-weight: 650;
+  margin: 26px 0 9px;
   color: var(--ink);
 }
 .prose p {
@@ -405,7 +461,7 @@ h1 {
   margin: 4px 0;
 }
 .prose li::marker {
-  color: var(--blue);
+  color: var(--muted);
 }
 blockquote {
   margin: 0;
@@ -697,7 +753,8 @@ article > a {
   .toggle .veil {
     display: flex;
   }
-  .bar {
+  .bar,
+  main > .bar {
     padding: 0 9px;
     gap: 1px;
   }
@@ -751,4 +808,19 @@ footer > .row {
 }
 .bar .crumb {
   max-width: 30%;
+}
+footer > div:not(.row) {
+  display: flex;
+  align-items: center;
+}
+article h1 {
+  text-wrap: balance;
+}
+@media (max-width: 480px) {
+  article h1 {
+    font-size: clamp(23px, 7vw, 28px);
+  }
+  main > .bar .crumb {
+    max-width: max(30px, calc(100% - 232px));
+  }
 }
