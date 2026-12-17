@@ -30,7 +30,21 @@ import {
   Headphones,
 } from "lucide-react";
 import { load, save, type Entry, type Library } from "./data";
-import { Hills } from "./Hills";
+import { Assistant } from "./Assistant";
+import {
+  Sun,
+  Moon,
+  Clock3,
+  CalendarDays,
+  TextQuote,
+  Ellipsis,
+  Maximize,
+  Minimize,
+  Network,
+  Bold,
+  Heading2,
+  Quote,
+} from "lucide-react";
 import "./style.css";
 
 const pages = ["全部知识", "收件箱", "我的收藏", "回收站"];
@@ -80,7 +94,27 @@ function Preview({ file }: { file: File }) {
     </>
   );
 }
+// 将 Markdown 块的位置映射到原文行号，重复段落也能独立定位。
+function annotateLines() {
+  return (tree: import("hast").Root) => {
+    function walk(node: import("hast").Root | import("hast").Element) {
+      for (const child of node.children) {
+        if (child.type !== "element") continue;
+        if (
+          child.position &&
+          /^(p|li|h[1-6]|pre|blockquote)$/.test(child.tagName)
+        ) {
+          child.properties["data-start"] = child.position.start.line;
+          child.properties["data-end"] = child.position.end.line;
+        }
+        walk(child);
+      }
+    }
+    walk(tree);
+  };
+}
 function App({ initial }: { initial: Library }) {
+  const [focus, immerse] = useState(false);
   const [db, set] = useState(initial),
     [page, go] = useState(0),
     [q, query] = useState(""),
@@ -119,6 +153,8 @@ function App({ initial }: { initial: Library }) {
     .filter((n) => !tab || kind(n) === tab)
     .sort((a, b) => (asc ? a.at - b.at : b.at - a.at));
   function nav(i: number) {
+    choose("");
+    if (focus) full(false);
     go(i);
     query("");
     type(0);
@@ -138,12 +174,12 @@ function App({ initial }: { initial: Library }) {
     function key(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !modal) {
         e.preventDefault();
-        search.current?.focus();
+        find();
       }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [modal]);
+  }, [modal, focus]);
   async function commit(data: Library, done: () => void) {
     if (busy) return;
     lock(true);
@@ -175,8 +211,12 @@ function App({ initial }: { initial: Library }) {
       () => {
         if (edit) {
           nav(0);
-          open("阅读", next);
-        } else open();
+          open();
+          read(next);
+        } else {
+          if (old?.trash !== next.trash) choose("");
+          open();
+        }
       },
     );
   }
@@ -207,74 +247,252 @@ function App({ initial }: { initial: Library }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
   }
+  const [current, choose] = useState(
+    initial.entries.filter((n) => !n.trash).sort((a, b) => b.at - a.at)[0]
+      ?.id || "",
+  );
+  const doc = db.entries.find((n) => n.id === current);
+  const [dark, theme] = useState(localStorage.getItem("theme") === "dark");
+  const [help, assist] = useState(window.innerWidth >= 1100);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width:1100px)");
+    const drawer = window.matchMedia("(max-width:820px)");
+    const reset = () => {
+      assist(wide.matches);
+      toggle(false);
+    };
+    wide.addEventListener("change", reset);
+    drawer.addEventListener("change", reset);
+    return () => {
+      wide.removeEventListener("change", reset);
+      drawer.removeEventListener("change", reset);
+    };
+  }, []);
+  const [expanded, expand] = useState<string[]>(
+    doc?.folder ? [doc.folder] : [],
+  );
+  const [extra, more] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [preview, render] = useState(false);
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.setItem("theme", dark ? "dark" : "light");
+  }, [dark]);
+  useEffect(() => {
+    if (modal === "编辑") render(false);
+  }, [modal]);
+  useEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+    more(false);
+  }, [current, page]);
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !modal) {
+        immerse(false);
+        more(false);
+        toggle(false);
+        if (window.innerWidth < 1100) assist(false);
+      }
+    };
+    const sync = () => {
+      if (!document.fullscreenElement) immerse(false);
+    };
+    document.addEventListener("fullscreenchange", sync);
+    window.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [modal]);
+  function full(on: boolean) {
+    immerse(on);
+    if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen();
+  }
+  const [citation, jump] = useState<{ id: string; line: number }>();
+  useEffect(() => {
+    if (!citation || citation.id !== current) return;
+    const line = citation.line;
+    const target =
+      Array.from(
+        viewport.current?.querySelectorAll<HTMLElement>("[data-start]") || [],
+      )
+        .reverse()
+        .find(
+          (el) =>
+            Number(el.dataset.start) <= line && Number(el.dataset.end) >= line,
+        ) ?? viewport.current?.querySelector("article h1");
+    target?.scrollIntoView({ block: "center" });
+    target?.classList.add("located");
+    const timer = setTimeout(() => target?.classList.remove("located"), 3500);
+    return () => {
+      clearTimeout(timer);
+      target?.classList.remove("located");
+    };
+  }, [citation, current]);
+  function read(n: Entry, line?: number) {
+    jump(line === undefined ? undefined : { id: n.id, line });
+    choose(n.id);
+    toggle(false);
+    more(false);
+    warn("");
+    if (n.folder && !expanded.includes(n.folder))
+      expand([...expanded, n.folder]);
+    if (window.innerWidth < 1100) assist(false);
+  }
+  function find() {
+    nav(0);
+    requestAnimationFrame(() => search.current?.focus());
+  }
+  function insert(mark: string, end = "") {
+    const el = editor.current;
+    if (!el) return;
+    const a = el.selectionStart,
+      b = el.selectionEnd;
+    pick({
+      ...item,
+      body:
+        item.body.slice(0, a) +
+        mark +
+        item.body.slice(a, b) +
+        end +
+        item.body.slice(b),
+    });
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(a + mark.length, b + mark.length);
+    });
+  }
   function row(i: number) {
     const Icon = icons[i] || Folder;
+    const label = pages[i] || db.folders[i - 4];
+    const unfolded = expanded.includes(label);
     return (
-      <button
-        key={i}
-        className={page === i ? "selected" : ""}
-        onClick={() => nav(i)}
-      >
-        <Icon size={18} className={i >= 4 ? "c" + (i % 4) : ""} />
-        {pages[i] || db.folders[i - 4]}
-        <small>{scope(i).length}</small>
-      </button>
+      <div key={i}>
+        <div className={"row " + (!doc && page === i ? "selected" : "")}>
+          {i >= 4 && (
+            <button
+              title={(unfolded ? "折叠" : "展开") + label}
+              aria-expanded={unfolded}
+              onClick={() =>
+                expand(
+                  unfolded
+                    ? expanded.filter((f) => f !== label)
+                    : [...expanded, label],
+                )
+              }
+            >
+              <ChevronRight className={unfolded ? "down" : ""} />
+            </button>
+          )}
+          <button onClick={() => nav(i)}>
+            <Icon />
+            <span>{label}</span>
+            <small>{scope(i).length}</small>
+          </button>
+        </div>
+        {i >= 4 && unfolded && (
+          <div className="branch">
+            {scope(i).map((n) => (
+              <button
+                key={n.id}
+                title={n.title}
+                className={doc?.id === n.id ? "selected" : ""}
+                onClick={() => read(n)}
+              >
+                {kind(n) === 4 ? <Headphones /> : <FileText />}
+                <span>{n.title}</span>
+              </button>
+            ))}
+            {!scope(i).length && <small>暂无笔记</small>}
+          </div>
+        )}
+      </div>
     );
   }
+  const related =
+    doc && doc.folder
+      ? active.filter((n) => n.folder === doc.folder && n.id !== doc.id)
+      : [];
   return (
     <>
-      {menu && <div className="veil" onClick={() => toggle(false)} />}
-      <aside className={menu ? "switched" : ""}>
-        <div className="brand">
-          <b>
-            <Layers3 />
-          </b>
-          第二大脑
-        </div>
-        <nav>
-          {pages.map((_, i) => row(i))}
-          <button onClick={() => open("助手")}>
-            <Sparkles size={18} />
-            AI 对话<small>待接入</small>
-          </button>
-          <div className="section">
-            知识分类
-            <button title="新建分类" onClick={() => open("分类")}>
-              <Plus size={17} />
+      <div
+        className={
+          "desk" +
+          (menu ? " toggle" : "") +
+          (help ? " help" : "") +
+          (focus ? " focus" : "")
+        }
+      >
+        <button
+          className="veil"
+          aria-label="收起面板"
+          onClick={() => {
+            if (menu) toggle(false);
+            else assist(false);
+          }}
+        />
+        <aside className="rail">
+          <div className="brand">
+            <span>
+              <Layers3 />
+            </span>
+            第二大脑
+            <button title="折叠导航" onClick={() => toggle(!menu)}>
+              <PanelLeft />
             </button>
           </div>
-          {db.folders.map((_, i) => row(i + 4))}
-        </nav>
-        <button className="local" onClick={() => open("存储")}>
-          <HardDrive size={19} />
-          <span>
-            浏览器本地存储<small>原型版 · v0.1</small>
-          </span>
-          <ChevronRight size={15} />
-        </button>
-      </aside>
-      <main className={menu ? "wide" : ""}>
-        <header>
-          <button title="切换导航" onClick={() => toggle(!menu)}>
-            <PanelLeft size={19} />
-          </button>
-          <label>
-            <Search size={18} />
-            <input
-              aria-label="搜索知识"
-              ref={search}
-              value={q}
-              onChange={(e) => query(e.target.value)}
-              placeholder={"搜索" + name + "…"}
-            />
-            {q ? (
-              <button title="清空搜索" onClick={() => query("")}>
-                <X size={16} />
+          <div className="quick">
+            <button onClick={find}>
+              <Search />
+              搜索知识<kbd>Ctrl K</kbd>
+            </button>
+            <div>
+              <button
+                className="primary"
+                onClick={() =>
+                  open("编辑", {
+                    ...empty(),
+                    folder: doc?.folder || folder || "",
+                  })
+                }
+              >
+                <Plus />
+                新建笔记
               </button>
-            ) : (
-              <kbd>Ctrl K</kbd>
-            )}
-          </label>
+              <button title="导入文件" onClick={() => upload.current?.click()}>
+                <FileUp />
+              </button>
+            </div>
+          </div>
+          <nav>
+            {[0, 1, 2].map(row)}
+            <div className="section">
+              知识库
+              <button title="新建分类" onClick={() => open("分类")}>
+                <Plus />
+              </button>
+            </div>
+            {db.folders.map((_, i) => row(i + 4))}
+          </nav>
+          <footer>
+            {row(3)}
+            <div>
+              <button title="本地资料与导出" onClick={() => open("存储")}>
+                <HardDrive />
+                本地工作区
+              </button>
+              <button
+                title={dark ? "切换浅色" : "切换深色"}
+                onClick={() => theme(!dark)}
+              >
+                {dark ? <Sun /> : <Moon />}
+              </button>
+            </div>
+          </footer>
+        </aside>
+        <main>
           <input
             hidden
             type="file"
@@ -286,126 +504,289 @@ function App({ initial }: { initial: Library }) {
               e.target.value = "";
             }}
           />
-          <button
-            className="outline"
-            title="导入文件"
-            onClick={() => upload.current?.click()}
-          >
-            <FileUp size={17} />
-            <span>导入文件</span>
-          </button>
-          <button
-            className="primary"
-            title="新建笔记"
-            onClick={() => open("编辑", { ...empty(), folder: folder || "" })}
-          >
-            <Plus size={18} />
-            新建笔记
-          </button>
-        </header>
-        <section>
-          <div className="banner">
-            <Hills />
-            <div>
-              <h1>{name}</h1>
-              <p>
-                {scope(page).length} 条记录　·　
-                {scope(page).filter((n) => n.star).length} 条收藏
-              </p>
-            </div>
-          </div>
-          {error && !modal && <p role="alert">{error}</p>}
-          <div className="tools">
-            <div className="tabs">
-              {types.map((t, i) => (
-                <button
-                  key={t}
-                  className={tab === i ? "on" : ""}
-                  onClick={() => type(i)}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-            <button title="切换时间顺序" onClick={() => order(!asc)}>
-              <ArrowDownUp size={16} />
-              {asc ? "最早更新" : "最近更新"}
+          <header className="bar">
+            <button
+              className="reopen"
+              title="打开导航"
+              onClick={() => {
+                toggle(!menu);
+                if (window.innerWidth < 1100) assist(false);
+              }}
+            >
+              <PanelLeft />
             </button>
-            <div className="switch">
-              {[List, LayoutGrid].map((Icon, i) => (
-                <button
-                  key={i}
-                  title={i ? "网格" : "列表"}
-                  className={grid === !!i ? "on" : ""}
-                  onClick={() => layout(!!i)}
-                >
-                  <Icon size={17} />
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={grid ? "grid" : "rows"}>
-            {!grid && (
-              <div className="line legend">
-                <span>标题</span>
-                <span>分类</span>
-                <span>更新时间</span>
-              </div>
+            <button
+              className="crumb"
+              onClick={() =>
+                nav(
+                  doc?.trash
+                    ? 3
+                    : doc
+                      ? doc.folder
+                        ? db.folders.indexOf(doc.folder) + 4
+                        : 1
+                      : 0,
+                )
+              }
+            >
+              <Folder />
+              {doc?.trash ? "回收站" : doc ? doc.folder || "收件箱" : name}
+            </button>
+            {doc && (
+              <>
+                <ChevronRight className="sep" />
+                <span className="title">{doc.title}</span>
+              </>
             )}
-            {visible.map((n) => {
-              const Icon = [Files, FileText, BookOpen, FileImage, Headphones][
-                kind(n)
-              ];
-              const color = "c" + ((db.folders.indexOf(n.folder) + 4) % 4);
-              return (
-                <div className="line entry" key={n.id}>
-                  <button className="read" onClick={() => open("阅读", n)}>
-                    <b className={color}>
-                      <Icon size={21} />
-                    </b>
-                    <span>
-                      <strong>{n.title}</strong>
-                      <small>{n.body.split("\n")[0] || n.file?.name}</small>
-                    </span>
+            <span className="spacer" />
+            {doc && !doc.trash && (
+              <>
+                <button
+                  title={doc.star ? "取消收藏" : "收藏"}
+                  onClick={() => update({ ...doc, star: !doc.star })}
+                >
+                  <Star className={doc.star ? "gold" : ""} />
+                </button>
+                <button title="编辑" onClick={() => open("编辑", doc)}>
+                  <PencilLine />
+                  <span className="caption">编辑</span>
+                </button>
+              </>
+            )}
+            {doc?.trash && (
+              <button onClick={() => update({ ...doc, trash: false })}>
+                恢复
+              </button>
+            )}
+            {doc && (
+              <button
+                title={focus ? "退出沉浸阅读" : "沉浸阅读"}
+                onClick={() => full(!focus)}
+              >
+                {focus ? <Minimize /> : <Maximize />}
+              </button>
+            )}
+            {!help && !focus && (
+              <button
+                title="AI 助手"
+                className="accent"
+                onClick={() => assist(true)}
+              >
+                <Sparkles />
+              </button>
+            )}
+            {doc && (
+              <button title="更多操作" onClick={() => more(!extra)}>
+                <Ellipsis />
+              </button>
+            )}
+            {extra && doc && (
+              <>
+                <div className="dismiss" onClick={() => more(false)} />
+                <div className="popover">
+                  <button
+                    onClick={() => {
+                      more(false);
+                      open("历史", doc);
+                    }}
+                  >
+                    <History />
+                    历史版本
                   </button>
-                  <span className={"badge " + color}>
-                    {n.folder || "未分类"}
-                  </span>
-                  <time>{date(n.at)}</time>
-                  {n.trash ? (
+                  {!doc.trash && (
                     <button
-                      title="恢复"
-                      onClick={() => update({ ...n, trash: false })}
+                      onClick={() => {
+                        more(false);
+                        update({ ...doc, trash: true });
+                      }}
                     >
-                      <RotateCcw size={17} />
-                    </button>
-                  ) : (
-                    <button
-                      title={n.star ? "取消收藏" : "收藏"}
-                      onClick={() => update({ ...n, star: !n.star })}
-                    >
-                      <Star
-                        size={18}
-                        fill={n.star ? "#f4b637" : "none"}
-                        color={n.star ? "#efab25" : "#abb6b6"}
-                      />
+                      <Trash2 />
+                      移入回收站
                     </button>
                   )}
                 </div>
-              );
-            })}
+              </>
+            )}
+          </header>
+          <div ref={viewport} className="viewport">
+            {error && !modal && <p role="alert">{error}</p>}
+            {doc ? (
+              <article>
+                <div className="book">
+                  <BookOpen />
+                </div>
+                <h1>{doc.title}</h1>
+                <div className="meta">
+                  <CalendarDays />
+                  更新于 {date(doc.at)} <i /> <TextQuote />
+                  {doc.body.replace(/\s/g, "").length} 字 <i />
+                  <Clock3 />约 {Math.max(
+                    1,
+                    Math.ceil(doc.body.length / 400),
+                  )}{" "}
+                  分钟
+                </div>
+                {doc.file && <Preview file={doc.file} />}
+                <div className="prose">
+                  <Markdown
+                    rehypePlugins={[annotateLines]}
+                    skipHtml
+                    components={{
+                      img: () => null,
+                      a: ({ href, children }) => (
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {children}
+                        </a>
+                      ),
+                    }}
+                  >
+                    {doc.body}
+                  </Markdown>
+                </div>
+                {!!related.length && !doc.trash && (
+                  <div className="related">
+                    <small>
+                      <Network />
+                      同分类笔记
+                    </small>
+                    {related.map((n) => (
+                      <button key={n.id} onClick={() => read(n)}>
+                        <FileText />
+                        {n.title}
+                        <ChevronRight />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ) : (
+              <section>
+                <h1>{name}</h1>
+                <label>
+                  <Search />
+                  <input
+                    ref={search}
+                    aria-label="搜索知识"
+                    placeholder={"搜索" + name + "…"}
+                    value={q}
+                    onChange={(e) => query(e.target.value)}
+                  />
+                  {q && (
+                    <button title="清空" onClick={() => query("")}>
+                      <X />
+                    </button>
+                  )}
+                </label>
+                <div className="tools">
+                  <div className="tabs">
+                    {types.map((t, i) => (
+                      <button
+                        key={t}
+                        className={tab === i ? "on" : ""}
+                        onClick={() => type(i)}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                  <button title="切换时间顺序" onClick={() => order(!asc)}>
+                    <ArrowDownUp size={16} />
+                    {asc ? "最早更新" : "最近更新"}
+                  </button>
+                  <div className="switch">
+                    {[List, LayoutGrid].map((Icon, i) => (
+                      <button
+                        key={i}
+                        title={i ? "网格" : "列表"}
+                        className={grid === !!i ? "on" : ""}
+                        onClick={() => layout(!!i)}
+                      >
+                        <Icon size={17} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className={grid ? "grid" : "rows"}>
+                  {!grid && (
+                    <div className="line legend">
+                      <span>标题</span>
+                      <span>分类</span>
+                      <span>更新时间</span>
+                    </div>
+                  )}
+                  {visible.map((n) => {
+                    const Icon = [
+                      Files,
+                      FileText,
+                      BookOpen,
+                      FileImage,
+                      Headphones,
+                    ][kind(n)];
+                    const color =
+                      "c" + ((db.folders.indexOf(n.folder) + 4) % 4);
+                    return (
+                      <div className="line entry" key={n.id}>
+                        <button className="read" onClick={() => read(n)}>
+                          <b className={color}>
+                            <Icon size={21} />
+                          </b>
+                          <span>
+                            <strong>{n.title}</strong>
+                            <small>
+                              {n.body.split("\n")[0] || n.file?.name}
+                            </small>
+                          </span>
+                        </button>
+                        <span className={"badge " + color}>
+                          {n.folder || "未分类"}
+                        </span>
+                        <time>{date(n.at)}</time>
+                        {n.trash ? (
+                          <button
+                            title="恢复"
+                            onClick={() => update({ ...n, trash: false })}
+                          >
+                            <RotateCcw size={17} />
+                          </button>
+                        ) : (
+                          <button
+                            title={n.star ? "取消收藏" : "收藏"}
+                            onClick={() => update({ ...n, star: !n.star })}
+                          >
+                            <Star
+                              size={18}
+                              fill={n.star ? "#f4b637" : "none"}
+                              color={n.star ? "#efab25" : "#abb6b6"}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {!visible.length && (
+                  <div className="empty">
+                    {q
+                      ? "没有找到相关记录，试试其他关键词。"
+                      : page === 3
+                        ? "回收站为空"
+                        : "这里还没有记录，可以新建笔记或导入文件。"}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
-          {!visible.length && (
-            <div className="empty">
-              {q
-                ? "没有找到相关记录，试试其他关键词。"
-                : page === 3
-                  ? "回收站为空"
-                  : "这里还没有记录，可以新建笔记或导入文件。"}
-            </div>
-          )}
-        </section>
-      </main>
+        </main>
+        {help && !focus && (
+          <Assistant
+            key={doc?.id || "list"}
+            doc={doc?.trash ? undefined : doc}
+            entries={active}
+            read={read}
+            close={() => assist(false)}
+          />
+        )}
+      </div>
       <dialog
         ref={dialog}
         onCancel={(e) => {
@@ -463,65 +844,73 @@ function App({ initial }: { initial: Library }) {
                 <option key={f}>{f}</option>
               ))}
             </select>
-            <textarea
-              value={item.body}
-              placeholder="写下你的想法，支持 Markdown…"
-              onChange={(e) => pick({ ...item, body: e.target.value })}
-            />
+            <div className="format">
+              {!preview && (
+                <>
+                  <button
+                    title="二级标题"
+                    type="button"
+                    onClick={() => insert("## ")}
+                  >
+                    <Heading2 />
+                  </button>
+                  <button
+                    title="加粗"
+                    type="button"
+                    onClick={() => insert("**", "**")}
+                  >
+                    <Bold />
+                  </button>
+                  <button
+                    title="项目列表"
+                    type="button"
+                    onClick={() => insert("- ")}
+                  >
+                    <List />
+                  </button>
+                  <button
+                    title="引用"
+                    type="button"
+                    onClick={() => insert("> ")}
+                  >
+                    <Quote />
+                  </button>
+                </>
+              )}
+              <span className="spacer" />
+              <button type="button" onClick={() => render(!preview)}>
+                {preview ? "继续编辑" : "预览"}
+              </button>
+            </div>
+            {preview ? (
+              <div className="prose draft">
+                <Markdown
+                  skipHtml
+                  components={{
+                    img: () => null,
+                    a: ({ children }) => <span>{children}</span>,
+                  }}
+                >
+                  {item.body}
+                </Markdown>
+              </div>
+            ) : (
+              <textarea
+                ref={editor}
+                value={item.body}
+                placeholder="写下你的想法，支持 Markdown…"
+                onChange={(e) => pick({ ...item, body: e.target.value })}
+              />
+            )}
             {item.file && <small>附件 · {item.file.name}</small>}
             <button className="primary" disabled={busy}>
               保存
             </button>
           </form>
         )}
-        {modal === "阅读" && (
-          <>
-            <div className="actions">
-              {!item.trash && (
-                <>
-                  <button onClick={() => open("编辑")}>
-                    <PencilLine size={16} />
-                    编辑
-                  </button>
-                  <button onClick={() => open("历史")}>
-                    <History size={16} />
-                    历史版本
-                  </button>
-                  <button onClick={() => update({ ...item, trash: true })}>
-                    <Trash2 size={16} />
-                    移入回收站
-                  </button>
-                </>
-              )}
-              {item.trash && (
-                <button onClick={() => update({ ...item, trash: false })}>
-                  恢复
-                </button>
-              )}
-            </div>
-            <article>
-              <h1>{item.title}</h1>
-              <small>{new Date(item.at).toLocaleString("zh-CN")}</small>
-              {item.file && <Preview file={item.file} />}
-              <Markdown
-                skipHtml
-                components={{
-                  img: () => null,
-                  a: ({ href, children }) => (
-                    <a href={href} target="_blank" rel="noreferrer">
-                      {children}
-                    </a>
-                  ),
-                }}
-              >
-                {item.body}
-              </Markdown>
-            </article>
-          </>
-        )}
         {modal === "历史" && (
           <>
-            <button onClick={() => open("阅读")}>返回当前版本</button>
+            <button onClick={() => open()}>返回当前版本</button>
             {!db.history.some((h) => h.id === item.id) && <p>尚无历史版本。</p>}
             {db.history
               .filter((h) => h.id === item.id)
@@ -555,12 +944,6 @@ function App({ initial }: { initial: Library }) {
               创建分类
             </button>
           </form>
-        )}
-        {modal === "助手" && (
-          <p>
-            尚未连接商用 AI
-            接口。当前可以使用顶部搜索框查找标题和正文。没有资料发送给模型。
-          </p>
         )}
         {modal === "存储" && (
           <>
