@@ -36,3 +36,4 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 );
 GRANT SELECT,INSERT,UPDATE,DELETE ON ai_models,ai_allowed TO brain_web;
 GRANT SELECT,INSERT,UPDATE ON ai_usage TO brain_web;
+ALTER TABLE ai_allowed ADD COLUMN IF NOT EXISTS model_id uuid REFERENCES ai_models(id) ON DELETE CASCADE;

@@ -7,6 +7,12 @@ export type Entry = {
   body: string;
   folder: string;
   at: number;
+  tags?: string[];
+  level?: number;
+  privacy?: number;
+  pinned?: boolean;
+  created?: number;
+  source?: string;
   star?: boolean;
   trash?: boolean;
   file?: File | StoredFile;
@@ -109,7 +115,10 @@ async function api<T>(path: string, body?: FormData | object): Promise<T> {
   );
   if (res.status === 409)
     throw Error("其他页面已修改资料，请复制未保存的内容后刷新。");
-  if (!res.ok) throw Error("本机数据库暂不可用");
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => ({}))).detail;
+    throw Error(typeof detail === "string" ? detail : "本机数据库暂不可用");
+  }
   return res.json();
 }
 async function storeNote(n: Entry): Promise<Entry> {
@@ -197,6 +206,7 @@ export async function save(next: Library, previous: Library) {
     next.entries.length > previous.entries.length;
   const { revision } = await api<{ revision: number }>("library", {
     revision: previous.revision,
+    confirm_core: editing && (first?.level ?? 0) >= 4,
     action: folder ? "folder" : editing ? "save" : "toggle",
     folders: folder ? next.folders.slice(-1) : [],
     entries: first ? [first] : [],
@@ -207,3 +217,26 @@ export async function save(next: Library, previous: Library) {
     entries: first ? [first, ...next.entries.slice(1)] : next.entries,
   };
 }
+
+export function organize(revision: number, mutation: object) {
+  return api<Library>("organize", { revision, ...mutation });
+}
+export const levels = [
+  "原始数据",
+  "标准记录",
+  "结构化信息",
+  "候选知识",
+  "核心知识",
+  "决策原则",
+];
+export const privacyNames = ["公开", "普通个人", "敏感", "高度机密"];
+export const parseTags = (t: string) => [
+  ...new Set(
+    t
+      .split(/[,，、\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean),
+  ),
+];
+export const parents = (path: string) =>
+  path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));

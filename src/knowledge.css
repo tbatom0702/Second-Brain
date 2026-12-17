@@ -1,0 +1,95 @@
+.directory .row .folderLabel {
+  flex: 1;
+  padding: 7px 4px;
+  justify-content: start;
+  font-size: 14px;
+}
+.directory .row .folderConfig {
+  flex: none;
+  width: 26px;
+  padding: 5px;
+  opacity: 0.65;
+}
+.directory .row .folderConfig:hover {
+  opacity: 1;
+}
+.directory .branch {
+  padding-left: 4px;
+  margin-left: 6px;
+}
+.directory .branch .directory {
+  min-width: 135px;
+}
+.filters,
+.props {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.filters select,
+.filters button {
+  font-size: 13px;
+  padding: 7px;
+  max-width: 100%;
+}
+.props label {
+  flex: 1 1 230px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.props input,
+.props select,
+.approval select {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 7px;
+}
+.approval span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attributes,
+.properties {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.attributes,
+.properties {
+  margin: 0 0 14px;
+}
+.attributes summary,
+.properties summary {
+  margin: 0;
+  padding: 3px 0;
+}
+.attributes summary:hover,
+.properties summary:hover {
+  color: var(--blue);
+}
+.properties[open] {
+  padding-bottom: 10px;
+}
+.read svg.lucide-pin {
+  width: 14px;
+  vertical-align: middle;
+  color: var(--blue);
+}
+.entry input {
+  flex: none;
+}
+@media (max-width: 520px) {
+  .approval {
+    flex-wrap: wrap;
+  }
+  .approval span {
+    min-width: 100%;
+  }
+  .properties[open] + .format + textarea {
+    height: 23vh;
+  }
+}

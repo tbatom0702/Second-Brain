@@ -48,6 +48,12 @@ class Note(BaseModel):
     body: str
     at: int
     folder: str
+    tags: list[str] = Field(default_factory=list, max_length=40)
+    source: str = Field(default="", max_length=160)
+    level: int = Field(default=0,ge=0,le=5)
+    privacy: int = Field(default=1,ge=0,le=3)
+    pinned: bool = False
+    created: int | None = None
     star: bool = False
     trash: bool = False
     file: Attachment | None = None
@@ -62,6 +68,7 @@ class Change(BaseModel):
     action: Literal["import", "folder", "save", "toggle"]
     entries: list[Note] = []
     history: list[Note] = []
+    confirm_core: bool = False
     folders: list[str] = []
 
 
@@ -108,6 +115,8 @@ def change(payload: Change):
         importing = payload.action == "import"
         if importing or payload.action == "folder":
             for folder in payload.folders:
+                if not importing and ("/" in folder or len(folder)>48):
+                    raise HTTPException(422)
                 if not folder.strip() or (not importing and folder in folders):
                     raise HTTPException(422)
                 if folder not in folders:
@@ -115,17 +124,27 @@ def change(payload: Change):
         if not importing and (payload.history or len(payload.entries) != int(payload.action != "folder")):
             raise HTTPException(422)
         for note in payload.entries:
+            note.tags=list(dict.fromkeys(t.strip() for t in note.tags if t.strip()))
+            if any(len(t)>40 for t in note.tags):
+                raise HTTPException(422,"标签过长")
             if note.folder and note.folder not in folders:
                 raise HTTPException(422)
             old = db.execute("SELECT data FROM notes WHERE id=%s", (note.id,)).fetchone()
+            if old and payload.action=="save":
+                for field in ("tags","source","level","privacy","pinned"):
+                    if field not in note.model_fields_set and field in old[0]:
+                        setattr(note,field,old[0][field])
             if importing and old:
                 raise HTTPException(409)
+            note.created=(old[0].get("created") or old[0]["at"]) if old else note.at
+            if note.level>=4 and payload.action!="toggle" and not payload.confirm_core:
+                raise HTTPException(403,"核心知识须本人确认")
             if note.trash:
                 db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(note.id,))
             if payload.action == "toggle":
                 if not old:
                     raise HTTPException(404)
-                note = Note.model_validate(old[0]).model_copy(update={"star":note.star,"trash":note.trash})
+                note = Note.model_validate(old[0]).model_copy(update={"star":note.star,"trash":note.trash,"pinned":note.pinned})
             elif old:
                 db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(note.id,))
                 db.execute("INSERT INTO versions(note_id,data,attachment) SELECT id,data,attachment FROM notes WHERE id=%s", (note.id,))
@@ -139,6 +158,72 @@ def change(payload: Change):
                 db.execute("INSERT INTO versions(note_id,data,attachment) VALUES (%s,%s,%s)", version.values())
         db.execute("UPDATE library SET revision=revision+1,folders=%s", (folders,))
     return {"revision":revision+1}
+
+
+class Organize(BaseModel):
+    revision:int
+    action:Literal["create","move","remove","batch"]
+    path:str=""
+    parent:str=""
+    name:str=Field(default="",max_length=48)
+    ids:list[UUID]=[]
+    tags:list[str]=[]
+    relocate:bool=False
+
+
+@app.post("/api/organize")
+def organize(p:Organize):
+    with connect() as db:
+        rev,folders=db.execute("SELECT revision,folders FROM library FOR UPDATE").fetchone()
+        if rev!=p.revision:
+            raise HTTPException(409,"其他页面已修改资料，请刷新")
+        if p.parent and p.parent not in folders:
+            raise HTTPException(422,"目标目录不存在")
+        path=p.path
+        edits={}
+        if p.action=="batch":
+            if not p.ids or not (p.relocate or p.tags):
+                raise HTTPException(422,"请选择笔记和操作")
+        elif p.action=="remove":
+            if path not in folders or any(f.startswith(path+"/") for f in folders):
+                raise HTTPException(422,"请先移走子目录")
+            folders.remove(path)
+            edits[path]=""
+        else:
+            name=p.name.strip()
+            dest=(p.parent+"/" if p.parent else "")+name
+            if not name or "/" in name or dest in folders or dest in ("全部知识","我的收藏","收件箱","回收站"):
+                raise HTTPException(422,"名称为空、重复或包含斜杠")
+            if p.action=="create":
+                folders.append(dest)
+            else:
+                if path not in folders or p.parent==path or p.parent.startswith(path+"/"):
+                    raise HTTPException(422,"不能将目录移到自身及下级")
+                edits={f:dest+f[len(path):] for f in folders if f==path or f.startswith(path+"/")}
+                folders=[edits.get(f,f) for f in folders]
+        # 只处理受影响的记录，回收站中的文档也跟随目录迁移
+        if p.action=="batch":
+            rows=db.execute("SELECT data FROM notes WHERE id=ANY(%s::uuid[])",(p.ids,)).fetchall()
+            if len(rows)!=len(set(p.ids)):
+                raise HTTPException(409)
+        else:
+            rows=db.execute("SELECT data FROM notes WHERE data->>'folder'=ANY(%s::text[])",(list(edits),)).fetchall()
+        for (data,) in rows:
+            if p.action=="batch":
+                if data.get("trash"):
+                    raise HTTPException(422)
+                if p.relocate:
+                    data["folder"]=p.parent
+                data["tags"]=list(dict.fromkeys(data.get("tags",[])+[s.strip() for s in p.tags if s.strip()]))
+                if len(data["tags"])>40 or any(len(t)>40 for t in data["tags"]):
+                    raise HTTPException(422,"每条最多 40 个标签，每个不超过 40 字")
+            else:
+                data["folder"]=edits[data["folder"]]
+            db.execute("INSERT INTO versions(note_id,data,attachment) SELECT id,data,attachment FROM notes WHERE id=%s",(data["id"],))
+            db.execute("UPDATE notes SET data=%s WHERE id=%s",(Jsonb(data),data["id"]))
+            db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(data["id"],))
+        db.execute("UPDATE library SET revision=revision+1,folders=%s",(folders,))
+    return library()
 
 
 from .ai import router

@@ -1,4 +1,13 @@
 import { Manager } from "./AI";
+import { organize, parents, levels, privacyNames, parseTags } from "./data";
+import {
+  Directory,
+  FolderForm,
+  BatchForm,
+  Properties,
+  Attributes,
+} from "./Knowledge";
+import { Pin } from "lucide-react";
 import "./ai.css";
 import { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,10 +45,6 @@ import { Assistant } from "./Assistant";
 import {
   Sun,
   Moon,
-  BookMarked,
-  PanelsTopLeft,
-  Cpu,
-  Sprout,
   Ellipsis,
   Maximize,
   Minimize,
@@ -160,6 +165,13 @@ function App({ initial }: { initial: Library }) {
   const search = useRef<HTMLInputElement>(null),
     upload = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
+  const [path, target] = useState(""),
+    [tag, tagFilter] = useState(""),
+    [level, levelFilter] = useState(""),
+    [privacy, privacyFilter] = useState(""),
+    [selected, selectNotes] = useState<string[]>([]),
+    [batch, batching] = useState(false);
+  const tags = [...new Set(db.entries.flatMap((n) => n.tags || []))];
   const folder = db.folders[page - 4],
     name = folder || pages[page];
   const active = db.entries.filter((n) => !n.trash);
@@ -173,20 +185,38 @@ function App({ initial }: { initial: Library }) {
               ? !n.folder
               : i === 2
                 ? n.star
-                : n.folder === db.folders[i - 4]),
+                : n.folder === db.folders[i - 4] ||
+                  n.folder.startsWith(db.folders[i - 4] + "/")),
         );
-  const matches = scope(page).filter((n) =>
-    (n.title + " " + n.body + " " + (n.file?.name || ""))
-      .toLowerCase()
-      .includes(q.trim().toLowerCase()),
+  const matches = scope(page).filter(
+    (n) =>
+      (!tag || n.tags?.includes(tag)) &&
+      (!level || String(n.level ?? 0) === level) &&
+      (!privacy || String(n.privacy ?? 1) === privacy) &&
+      [n.id, n.title, n.body, n.source, ...(n.tags || []), n.file?.name]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
   );
+  useEffect(() => {
+    selectNotes([]);
+  }, [page, q, tab, tag, level, privacy]);
   const visible = matches
     .filter((n) => !tab || kind(n) === tab)
-    .sort((a, b) => (asc ? a.at - b.at : b.at - a.at));
+    .sort(
+      (a, b) =>
+        Number(!!b.pinned) - Number(!!a.pinned) ||
+        (asc ? a.at - b.at : b.at - a.at),
+    );
   function nav(i: number) {
     choose("");
     if (focus) full(false);
     go(i);
+    tagFilter("");
+    levelFilter("");
+    privacyFilter("");
+    batching(false);
+    selectNotes([]);
     query("");
     type(0);
     toggle(false);
@@ -230,7 +260,18 @@ function App({ initial }: { initial: Library }) {
   }
   function update(n: Entry, edit = false) {
     const old = db.entries.find((v) => v.id === n.id);
-    const next = { ...n, title: n.title.trim(), at: edit ? Date.now() : n.at };
+    if (
+      edit &&
+      (n.level ?? 0) >= 4 &&
+      !confirm("确认本人已审核这条" + levels[n.level!] + "并归档？")
+    )
+      return;
+    const next = {
+      ...n,
+      created: old?.created ?? old?.at ?? n.at,
+      title: n.title.trim(),
+      at: edit ? Date.now() : n.at,
+    };
     if (edit && (!next.title || (!next.body.trim() && !next.file)))
       return warn("请填写标题和正文，或附上文件。");
     commit(
@@ -308,7 +349,7 @@ function App({ initial }: { initial: Library }) {
     };
   }, []);
   const [expanded, expand] = useState<string[]>(
-    doc?.folder ? [doc.folder] : [],
+    doc?.folder ? parents(doc.folder) : [],
   );
   const [extra, more] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -376,8 +417,7 @@ function App({ initial }: { initial: Library }) {
     toggle(false);
     more(false);
     warn("");
-    if (n.folder && !expanded.includes(n.folder))
-      expand([...expanded, n.folder]);
+    if (n.folder) expand([...new Set([...expanded, ...parents(n.folder)])]);
     if (window.innerWidth < 1100) assist(false);
   }
   function find() {
@@ -403,51 +443,53 @@ function App({ initial }: { initial: Library }) {
       el.setSelectionRange(a + mark.length, b + mark.length);
     });
   }
-  function row(i: number) {
-    const Icon =
-      icons[i] || [BookMarked, PanelsTopLeft, Cpu, Sprout][i - 4] || Folder;
-    const label = pages[i] || db.folders[i - 4];
-    const unfolded = expanded.includes(label);
+  async function mutate(payload: object, dest = "") {
+    if (busy) return;
+    lock(true);
+    try {
+      const data = await organize(db.revision, payload);
+      set(data);
+      nav(dest ? data.folders.indexOf(dest) + 4 : 0);
+      open();
+      expand(dest ? parents(dest) : []);
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      lock(false);
+    }
+  }
+  function filters(
+    values: string[],
+    prefix: string,
+    value: string,
+    setValue: (s: string) => void,
+    defaultName: string,
+  ) {
     return (
-      <div key={i}>
-        <div className={"row " + (!doc && page === i ? "selected" : "")}>
-          {i >= 4 && (
-            <button
-              title={(unfolded ? "折叠" : "展开") + label}
-              aria-expanded={unfolded}
-              onClick={() =>
-                expand(
-                  unfolded
-                    ? expanded.filter((f) => f !== label)
-                    : [...expanded, label],
-                )
-              }
-            >
-              <ChevronRight className={unfolded ? "down" : ""} />
-            </button>
-          )}
-          <button onClick={() => nav(i)}>
-            <Icon className={i >= 4 ? "folder tone" + (i % 4) : undefined} />
-            <span>{label}</span>
-            <small>{scope(i).length}</small>
-          </button>
-        </div>
-        {i >= 4 && unfolded && (
-          <div className="branch">
-            {scope(i).map((n) => (
-              <button
-                key={n.id}
-                title={n.title}
-                className={doc?.id === n.id ? "selected" : ""}
-                onClick={() => read(n)}
-              >
-                {kind(n) === 4 ? <Headphones /> : <FileText />}
-                <span>{n.title}</span>
-              </button>
-            ))}
-            {!scope(i).length && <small>暂无笔记</small>}
-          </div>
-        )}
+      <select
+        aria-label={defaultName}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      >
+        <option value="">{defaultName}</option>
+        {values.map((v, i) => (
+          <option key={v} value={prefix ? i : v}>
+            {prefix ? prefix + i + " · " : ""}
+            {v}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  function row(i: number) {
+    const Icon = icons[i];
+    return (
+      <div key={i} className={"row " + (!doc && page === i ? "selected" : "")}>
+        <button onClick={() => nav(i)}>
+          <Icon />
+          <span>{pages[i]}</span>
+          <small>{scope(i).length}</small>
+        </button>
       </div>
     );
   }
@@ -529,11 +571,42 @@ function App({ initial }: { initial: Library }) {
             </div>
             <div className="section">
               知识库
-              <button title="新建分类" onClick={() => open("分类")}>
+              <button
+                title="新建分类"
+                onClick={() => {
+                  target("");
+                  open("分类");
+                }}
+              >
                 <Plus />
               </button>
             </div>
-            {db.folders.map((_, i) => row(i + 4))}
+            <Directory
+              folders={db.folders}
+              entries={active}
+              current={doc?.id}
+              selected={doc ? undefined : folder}
+              expanded={expanded}
+              expand={expand}
+              read={read}
+              view={nav}
+              manage={(f) => {
+                target(f);
+                open("分类");
+              }}
+              move={(id, dest) => {
+                if (active.some((n) => n.id === id && n.folder !== dest))
+                  mutate(
+                    {
+                      action: "batch",
+                      ids: [id],
+                      relocate: true,
+                      parent: dest,
+                    },
+                    dest,
+                  );
+              }}
+            />
           </nav>
           <footer>
             <button className="aiSettings" onClick={() => open("模型")}>
@@ -652,6 +725,17 @@ function App({ initial }: { initial: Library }) {
               <>
                 <div className="dismiss" onClick={() => more(false)} />
                 <div className="popover">
+                  {!doc.trash && (
+                    <button
+                      onClick={() => {
+                        more(false);
+                        update({ ...doc, pinned: !doc.pinned });
+                      }}
+                    >
+                      <Pin />
+                      {doc.pinned ? "取消置顶" : "置顶"}
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       more(false);
@@ -680,11 +764,15 @@ function App({ initial }: { initial: Library }) {
             {error && !modal && <p role="alert">{error}</p>}
             {doc ? (
               <article>
-                <h1>{doc.title}</h1>
+                <h1>
+                  {doc.pinned && <Pin />}
+                  {doc.title}
+                </h1>
                 <div className="meta">
                   {doc.folder || "未分类"} <i /> 更新于 {date(doc.at)} <i />{" "}
                   {doc.body.replace(/\s/g, "").length} 字
                 </div>
+                <Attributes n={doc} />
                 {doc.file && <Preview file={doc.file} />}
                 <div className="prose">
                   <Markdown
@@ -736,6 +824,43 @@ function App({ initial }: { initial: Library }) {
                     </button>
                   )}
                 </label>
+                <div className="filters">
+                  {filters(tags, "", tag, tagFilter, "全部标签")}
+                  {filters(levels, "L", level, levelFilter, "知识等级")}
+                  {filters(
+                    privacyNames,
+                    "P",
+                    privacy,
+                    privacyFilter,
+                    "隐私等级",
+                  )}
+                  {page !== 3 && (
+                    <button
+                      onClick={() => {
+                        batching(!batch);
+                        selectNotes([]);
+                      }}
+                    >
+                      {batch ? "退出批量" : "批量操作"}
+                    </button>
+                  )}
+                  {batch && (
+                    <>
+                      <button
+                        onClick={() => selectNotes(visible.map((n) => n.id))}
+                      >
+                        全选当前
+                      </button>
+                      <button
+                        className="primary"
+                        disabled={!selected.length}
+                        onClick={() => open("批量")}
+                      >
+                        整理 {selected.length} 条
+                      </button>
+                    </>
+                  )}
+                </div>
                 <div className="tools">
                   <div className="tabs">
                     {types.map((t, i) => (
@@ -785,13 +910,45 @@ function App({ initial }: { initial: Library }) {
                       "c" + ((db.folders.indexOf(n.folder) + 4) % 4);
                     return (
                       <div className="line entry" key={n.id}>
-                        <button className="read" onClick={() => read(n)}>
+                        <button
+                          draggable={!n.trash && !batch}
+                          onDragStart={(e) =>
+                            e.dataTransfer.setData(
+                              "application/brain-note",
+                              n.id,
+                            )
+                          }
+                          className="read"
+                          onClick={() =>
+                            batch
+                              ? selectNotes(
+                                  selected.includes(n.id)
+                                    ? selected.filter((v) => v !== n.id)
+                                    : [...selected, n.id],
+                                )
+                              : read(n)
+                          }
+                        >
+                          {batch && (
+                            <input
+                              type="checkbox"
+                              tabIndex={-1}
+                              readOnly
+                              checked={selected.includes(n.id)}
+                            />
+                          )}
                           <b className={color}>
                             <Icon size={21} />
                           </b>
                           <span>
-                            <strong>{n.title}</strong>
+                            <strong>
+                              {n.pinned && <Pin />}
+                              {n.title}
+                            </strong>
                             <small>
+                              L{n.level ?? 0} · P{n.privacy ?? 1}
+                              {"　"}
+                              {n.tags?.map((t) => "#" + t + " ")}
                               {n.body.split("\n")[0] || n.file?.name}
                             </small>
                           </span>
@@ -862,14 +1019,18 @@ function App({ initial }: { initial: Library }) {
                 ? "编辑记录"
                 : "新建笔记"
               : modal === "分类"
-                ? "新建分类"
-                : modal === "模型"
-                  ? "AI 管理中心"
-                  : modal === "存储"
-                    ? "本地资料"
-                    : modal === "历史"
-                      ? "历史版本"
-                      : item.folder || "未分类"}
+                ? path
+                  ? "管理目录 · " + path
+                  : "新建目录"
+                : modal === "批量"
+                  ? "批量整理"
+                  : modal === "模型"
+                    ? "AI 管理中心"
+                    : modal === "存储"
+                      ? "本地资料"
+                      : modal === "历史"
+                        ? "历史版本"
+                        : item.folder || "未分类"}
           </strong>
           <button
             disabled={busy}
@@ -886,7 +1047,20 @@ function App({ initial }: { initial: Library }) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              update(item, true);
+              const fd = new FormData(e.currentTarget);
+              const tags = parseTags(String(fd.get("tags")));
+              if (tags.length > 40 || tags.some((t) => [...t].length > 40))
+                return warn("每篇最多 40 个标签，每个不超过 40 字");
+              update(
+                {
+                  ...item,
+                  tags,
+                  source: String(fd.get("source")).trim(),
+                  privacy: Number(fd.get("privacy")),
+                  level: Number(fd.get("level")),
+                },
+                true,
+              );
             }}
           >
             <input
@@ -905,6 +1079,7 @@ function App({ initial }: { initial: Library }) {
                 <option key={f}>{f}</option>
               ))}
             </select>
+            <Properties item={item} />
             <div className="format">
               {!preview && (
                 <>
@@ -980,31 +1155,28 @@ function App({ initial }: { initial: Library }) {
                   <summary>
                     {new Date(h.at).toLocaleString("zh-CN")} · {h.title}
                   </summary>
+                  <small>{h.folder || "收件箱"}</small>
+                  <Attributes n={h} />
                   <pre>{h.body}</pre>
                 </details>
               ))}
           </>
         )}
         {modal === "分类" && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = String(
-                new FormData(e.currentTarget).get("folder"),
-              ).trim();
-              if (!f || [...pages, ...db.folders].includes(f))
-                return warn("请输入未使用的分类名称。");
-              commit({ ...db, folders: [...db.folders, f] }, () => {
-                nav(db.folders.length + 4);
-                open();
-              });
-            }}
-          >
-            <input name="folder" maxLength={18} placeholder="分类名称" />
-            <button className="primary" disabled={busy}>
-              创建分类
-            </button>
-          </form>
+          <FolderForm
+            path={path}
+            folders={db.folders}
+            busy={busy}
+            save={mutate}
+          />
+        )}
+        {modal === "批量" && (
+          <BatchForm
+            ids={selected}
+            folders={db.folders}
+            busy={busy}
+            save={mutate}
+          />
         )}
         {modal === "模型" && (
           <Manager entries={active} changed={() => refreshAI((v) => v + 1)} />

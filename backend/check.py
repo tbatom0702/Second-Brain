@@ -42,6 +42,8 @@ def check():
             from .app import connect
             with patch("backend.ai.connect",connect):
                 check_ai(client,connect,n)
+                from .check_knowledge import check_knowledge
+                check_knowledge(client,n)
             backup(name).unlink()
             print("隔离库接口和备份恢复校验完成")
 

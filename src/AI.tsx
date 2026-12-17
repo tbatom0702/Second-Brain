@@ -23,6 +23,7 @@ type Usage = Model & {
 type Config = {
   providers: Record<string, string>;
   allowed: string[];
+  grants: Record<string, string | null>;
   models: Model[];
   usage: Usage[];
 };
@@ -304,7 +305,8 @@ export function Manager({
       {data && tab === "外发权限" && (
         <>
           <p>
-            默认禁止外发。勾选后，可在所有启用的模型中预览并确认发送标题与正文片段。编辑或移入回收站后需重新授权。
+            默认禁止外发。可按篇指定一个模型或全部模型。P2、P3
+            禁止外发。编辑和移动后需重新授权。
           </p>
           <input
             className="filter"
@@ -316,20 +318,44 @@ export function Manager({
             .filter((n) => n.title.includes(query))
             .map((n) => (
               <label className="approval" key={n.id}>
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={data.allowed.includes(n.id)}
+                <span>
+                  {n.title}
+                  <small>
+                    {" "}
+                    · P{n.privacy ?? 1} · {n.folder || "收件箱"}
+                  </small>
+                </span>
+                <select
+                  aria-label={n.title + " 外发权限"}
+                  disabled={busy || (n.privacy ?? 1) >= 2}
+                  value={
+                    data.allowed.includes(n.id)
+                      ? data.grants[n.id] || "all"
+                      : "none"
+                  }
                   onChange={(e) =>
                     act(
                       "/permission",
-                      { id: n.id, at: n.at, allow: e.target.checked },
+                      {
+                        id: n.id,
+                        at: n.at,
+                        allow: e.target.value !== "none",
+                        model_id: ["all", "none"].includes(e.target.value)
+                          ? null
+                          : e.target.value,
+                      },
                       "权限已更新",
                     )
                   }
-                />
-                {n.title}
-                <small>{n.folder || "收件箱"}</small>
+                >
+                  <option value="none">禁止外发</option>
+                  {data.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.provider} · {m.model}
+                    </option>
+                  ))}
+                  <option value="all">全部启用的模型</option>
+                </select>
               </label>
             ))}
         </>

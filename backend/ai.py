@@ -47,9 +47,9 @@ def overview():
             count(*) FILTER (WHERE status!='ok') incomplete,
             sum(tokens_in) tokens_in,sum(tokens_out) tokens_out,sum(cost) cost
             FROM ai_usage GROUP BY provider,model,currency ORDER BY provider,model""").fetchall()
-        allowed=[str(r[0]) for r in db.execute("""SELECT note_id FROM ai_allowed JOIN notes ON note_id=id
-            WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean""")]
-        return dict(models=models,usage=usage,allowed=allowed,providers=ENDPOINTS)
+        grants={str(r[0]):str(r[1]) if r[1] else None for r in db.execute("""SELECT note_id,model_id FROM ai_allowed JOIN notes ON note_id=id
+            WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean AND coalesce((data->>'privacy')::int,1)<2""")}
+        return dict(models=models,usage=usage,allowed=list(grants),grants=grants,providers=ENDPOINTS)
 
 
 @router.post("/models")
@@ -97,17 +97,20 @@ class Approval(BaseModel):
     id: UUID
     at:int
     allow:bool
+    model_id:UUID|None=None
 
 
 @router.post("/permission")
 def permission(p:Approval):
     with connect() as db:
         db.execute("SELECT revision FROM library FOR UPDATE")
+        if p.model_id and not db.execute("SELECT 1 FROM ai_models WHERE id=%s FOR KEY SHARE",(p.model_id,)).fetchone():
+            raise HTTPException(409,"模型不存在，请重新打开设置")
         db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(p.id,))
-        if p.allow and not db.execute("""INSERT INTO ai_allowed SELECT id,%s FROM notes
-           WHERE id=%s AND (data->>'at')::bigint=%s AND NOT (data->>'trash')::boolean""",
-           (p.at,p.id,p.at)).rowcount:
-            raise HTTPException(409,"文档已变更，请刷新")
+        if p.allow and not db.execute("""INSERT INTO ai_allowed(note_id,approved_at,model_id) SELECT id,%s,%s FROM notes
+           WHERE id=%s AND (data->>'at')::bigint=%s AND NOT (data->>'trash')::boolean AND coalesce((data->>'privacy')::int,1)<2""",
+           (p.at,p.model_id,p.id,p.at)).rowcount:
+            raise HTTPException(409,"仅允许授权未删除的 P0、P1 文档，请核对版本")
     return {"ok":True}
 
 
@@ -133,9 +136,9 @@ def retrieve(q):
         return []
     with connect() as db:
         notes=db.execute("""SELECT data FROM notes JOIN ai_allowed ON note_id=id
-            WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean
-            AND (%s::uuid IS NULL OR id=%s) ORDER BY id""",
-            (q.doc,q.doc) if q.scope=="doc" else (None,None))
+            WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean AND coalesce((data->>'privacy')::int,1)<2
+            AND (model_id IS NULL OR model_id=%s) AND (%s::uuid IS NULL OR id=%s) ORDER BY id""",
+            (q.id,q.doc,q.doc) if q.scope=="doc" else (q.id,None,None))
         if q.scope=="doc" and not q.doc:
             raise HTTPException(400,"请选择文档")
         terms=set(re.findall(r"[a-z0-9]+",q.question.lower()))|set(re.findall(r"(?=([一-鿿]{2}))",q.question))
