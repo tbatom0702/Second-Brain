@@ -1,3 +1,5 @@
+import { Manager } from "./AI";
+import "./ai.css";
 import { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
@@ -142,6 +144,7 @@ function annotateLines() {
   };
 }
 function App({ initial }: { initial: Library }) {
+  const [aiVersion, refreshAI] = useState(0);
   const [focus, immerse] = useState(false);
   const [db, set] = useState(initial),
     [page, go] = useState(0),
@@ -533,6 +536,10 @@ function App({ initial }: { initial: Library }) {
             {db.folders.map((_, i) => row(i + 4))}
           </nav>
           <footer>
+            <button className="aiSettings" onClick={() => open("模型")}>
+              <Sparkles />
+              AI 管理中心
+            </button>
             {row(3)}
             <div>
               <button title="本地资料与导出" onClick={() => open("存储")}>
@@ -836,6 +843,8 @@ function App({ initial }: { initial: Library }) {
             entries={active}
             read={read}
             close={() => assist(false)}
+            manage={() => open("模型")}
+            version={aiVersion}
           />
         )}
       </div>
@@ -854,8 +863,8 @@ function App({ initial }: { initial: Library }) {
                 : "新建笔记"
               : modal === "分类"
                 ? "新建分类"
-                : modal === "助手"
-                  ? "AI 对话"
+                : modal === "模型"
+                  ? "AI 管理中心"
                   : modal === "存储"
                     ? "本地资料"
                     : modal === "历史"
@@ -996,6 +1005,9 @@ function App({ initial }: { initial: Library }) {
               创建分类
             </button>
           </form>
+        )}
+        {modal === "模型" && (
+          <Manager entries={active} changed={() => refreshAI((v) => v + 1)} />
         )}
         {modal === "存储" && (
           <>

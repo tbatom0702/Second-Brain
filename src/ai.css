@@ -1,0 +1,147 @@
+.rail .aiSettings {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.aiTabs,
+.aiRow,
+.picker,
+.rates {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.aiTabs {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.aiRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+.aiRow > div {
+  flex: 1;
+  min-width: 130px;
+}
+.aiRow small,
+.approvalBox small {
+  display: block;
+  margin: 4px 0;
+}
+.aiRow + .aiRow {
+  border-top: 1px solid var(--line);
+}
+.manager p,
+.intro,
+.answer {
+  line-height: 1.75;
+  color: var(--body);
+}
+.manager [role="status"] {
+  color: var(--blue);
+}
+.manager label {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.manager label.approval {
+  white-space: normal;
+  margin: 6px 0;
+}
+.manager .approval small {
+  margin-left: auto;
+}
+.manager form input,
+.manager select,
+.manager .filter,
+.assistant select {
+  font-size: 13px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 7px;
+  font-weight: 400;
+  flex: 1;
+}
+.manager .filter {
+  width: 100%;
+}
+.manager input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--blue);
+}
+.rates label {
+  min-width: 0;
+  flex: 1;
+}
+.picker {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.intro {
+  margin: 36px 0;
+  font-size: 14px;
+}
+.intro > svg {
+  width: 30px;
+  height: 30px;
+  color: var(--blue);
+}
+.intro h3,
+.intro p {
+  margin: 8px 0;
+}
+.assistant .welcome {
+  margin-top: 20px;
+}
+.assistant .composer label {
+  font-size: 12px;
+  margin-top: 7px;
+  white-space: normal;
+}
+.approvalBox {
+  padding: 16px;
+  border-top: 1px solid var(--line);
+  background: var(--rail);
+  max-height: 75%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.approvalBox pre,
+.answer pre {
+  font: 13px/1.7 inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+}
+.approvalBox pre {
+  font-size: 13px;
+  line-height: 1.7;
+  max-height: 36vh;
+  overflow: auto;
+}
+.answer .bubble {
+  white-space: pre-wrap;
+}
+.assistant .composer {
+  max-height: 65%;
+  overflow: auto;
+}
+@media (max-width: 550px) {
+  .rates {
+    display: grid;
+  }
+  .aiTabs {
+    gap: 0;
+  }
+  .aiTabs button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .manager label {
+    padding: 6px;
+  }
+}

@@ -22,3 +22,17 @@ CREATE INDEX IF NOT EXISTS versions_by_note ON versions(note_id,seq DESC);
 GRANT SELECT,INSERT,UPDATE ON library,notes TO brain_web;
 GRANT SELECT,INSERT ON versions,attachments TO brain_web;
 GRANT USAGE ON SEQUENCE versions_seq_seq TO brain_web;
+CREATE TABLE IF NOT EXISTS ai_models (
+ id uuid PRIMARY KEY, provider text NOT NULL, model text NOT NULL, secret bytea NOT NULL,
+ currency text NOT NULL, input_rate numeric, output_rate numeric, enabled boolean NOT NULL,
+ version uuid NOT NULL, UNIQUE(provider,model)
+);
+CREATE TABLE IF NOT EXISTS ai_allowed (
+ note_id uuid PRIMARY KEY REFERENCES notes(id), approved_at bigint NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_usage (
+ id uuid PRIMARY KEY, created timestamptz DEFAULT now(), provider text NOT NULL, model text NOT NULL,
+ currency text NOT NULL, kind text NOT NULL, status text NOT NULL, tokens_in bigint, tokens_out bigint, cost numeric
+);
+GRANT SELECT,INSERT,UPDATE,DELETE ON ai_models,ai_allowed TO brain_web;
+GRANT SELECT,INSERT,UPDATE ON ai_usage TO brain_web;

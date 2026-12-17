@@ -28,7 +28,7 @@ def pg(name, database, *args):
 def fingerprint(database):
     with psycopg.connect(**config(True, database)) as db:
         return [db.execute("SELECT count(*),md5(coalesce(string_agg(md5(row_to_json(t)::text),'' ORDER BY md5(row_to_json(t)::text)),'')) FROM " + table + " t").fetchone()
-                for table in ("library", "notes", "versions", "(SELECT digest,sha256(content) FROM attachments)")]
+                for table in ("library", "notes", "versions", "ai_models", "ai_allowed", "ai_usage", "(SELECT digest,sha256(content) FROM attachments)")]
 
 
 def backup(database="brain"):

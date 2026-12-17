@@ -29,7 +29,9 @@ async def local_only(request: Request, call_next):
     return response
 
 
-@app.exception_handler(422)
+from fastapi.exceptions import RequestValidationError
+
+@app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
     return JSONResponse({"detail": "数据格式不正确"}, status_code=422)
 
@@ -118,11 +120,14 @@ def change(payload: Change):
             old = db.execute("SELECT data FROM notes WHERE id=%s", (note.id,)).fetchone()
             if importing and old:
                 raise HTTPException(409)
+            if note.trash:
+                db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(note.id,))
             if payload.action == "toggle":
                 if not old:
                     raise HTTPException(404)
                 note = Note.model_validate(old[0]).model_copy(update={"star":note.star,"trash":note.trash})
             elif old:
+                db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(note.id,))
                 db.execute("INSERT INTO versions(note_id,data,attachment) SELECT id,data,attachment FROM notes WHERE id=%s", (note.id,))
             db.execute("""INSERT INTO notes VALUES (%s,%s,%s)
                 ON CONFLICT(id) DO UPDATE SET data=excluded.data,attachment=excluded.attachment""", note.values())
@@ -136,4 +141,6 @@ def change(payload: Change):
     return {"revision":revision+1}
 
 
+from .ai import router
+app.include_router(router)
 app.mount("/", StaticFiles(directory=ROOT / "dist", html=True))

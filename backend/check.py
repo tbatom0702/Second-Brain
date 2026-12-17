@@ -38,6 +38,10 @@ def check():
             assert [h["body"] for h in data["history"]] == ["最早正文","旧版"]
             assert data["entries"][0]["star"]
             assert data["folders"] == ["知识","创作"]
+            from .check_ai import check_ai
+            from .app import connect
+            with patch("backend.ai.connect",connect):
+                check_ai(client,connect,n)
             backup(name).unlink()
             print("隔离库接口和备份恢复校验完成")
 

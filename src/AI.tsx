@@ -1,0 +1,618 @@
+import { useState, useEffect, useRef } from "react";
+import { ArrowUp, Square, Plus, ShieldCheck, Check } from "lucide-react";
+import type { Entry } from "./data";
+import Markdown from "react-markdown";
+
+type Model = {
+  id: string;
+  provider: string;
+  model: string;
+  enabled: boolean;
+  currency: string;
+  input_rate: number | null;
+  output_rate: number | null;
+};
+type Usage = Model & {
+  calls: number;
+  unpriced: number;
+  incomplete: number;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost: number | null;
+};
+type Config = {
+  providers: Record<string, string>;
+  allowed: string[];
+  models: Model[];
+  usage: Usage[];
+};
+type Ref = { id: string; title: string; line: number; text: string };
+type Plan = {
+  messages: { content: string }[];
+  signature: string;
+  provider: string;
+  model: string;
+  refs: Ref[];
+};
+type Turn = { q: string; a: string; refs: Ref[]; status: string; ok?: boolean };
+async function request(
+  path: string,
+  body?: unknown,
+  method = body ? "POST" : "GET",
+  signal?: AbortSignal,
+) {
+  const r = await fetch("/api/ai" + path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Brain": "1" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!r.ok) {
+    const detail = (await r.json().catch(() => ({}))).detail;
+    throw Error(
+      typeof detail === "string" ? detail : "请求失败，请检查输入或刷新页面",
+    );
+  }
+  return r;
+}
+export async function configuration(): Promise<Config> {
+  return (await request("")).json();
+}
+export function Manager({
+  entries,
+  changed,
+}: {
+  entries: Entry[];
+  changed: () => void;
+}) {
+  const [data, set] = useState<Config>(),
+    [tab, select] = useState("模型配置"),
+    [edit, pick] = useState<Model | null>(),
+    [provider, choose] = useState(""),
+    [msg, say] = useState(""),
+    [busy, lock] = useState(false),
+    [query, filter] = useState("");
+  useEffect(() => {
+    configuration()
+      .then(set)
+      .catch(() => say("无法读取设置"));
+  }, []);
+  async function act(
+    path: string,
+    body: unknown,
+    message: string,
+    method?: string,
+  ) {
+    lock(true);
+    say("");
+    try {
+      await request(path, body, method);
+      set(await configuration());
+      changed();
+      pick(undefined);
+      say(message);
+    } catch (e) {
+      say((e as Error).message);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <div className="manager">
+      <div className="aiTabs">
+        {["模型配置", "外发权限", "用量与费用"].map((t) => (
+          <button
+            key={t}
+            disabled={busy}
+            className={tab === t ? "on" : ""}
+            onClick={() => {
+              select(t);
+              say("");
+              pick(undefined);
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {msg && <p role="status">{msg}</p>}
+      {data &&
+        tab === "模型配置" &&
+        (edit === undefined ? (
+          <>
+            <div className="aiRow">
+              <small>每个模型单独配置，密钥由当前 Windows 用户加密保存。</small>
+              <button
+                className="primary"
+                onClick={() => {
+                  choose(Object.keys(data.providers)[0]);
+                  pick(null);
+                  say("");
+                }}
+                disabled={busy}
+              >
+                <Plus />
+                添加模型
+              </button>
+            </div>
+            {!data.models.length && (
+              <p>
+                还没有配置模型。使用供应商的 API
+                密钥即可开始，聊天会员订阅不等同于接口额度。
+              </p>
+            )}
+            {data.models.map((m) => (
+              <div key={m.id} className="aiRow">
+                <div>
+                  <strong>{m.model}</strong>
+                  <small>
+                    {m.provider} · {m.enabled ? "已启用" : "已停用"}
+                  </small>
+                </div>
+                <button
+                  disabled={busy || !m.enabled}
+                  onClick={() =>
+                    confirm(
+                      "将向 " +
+                        m.provider +
+                        " 发送测试短句 Reply only OK. ，可能产生费用。继续？",
+                    ) && act("/test/" + m.id, {}, m.model + " 已收到流式响应")
+                  }
+                >
+                  {busy ? "处理中" : "测试连接"}
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    choose(m.provider);
+                    pick(m);
+                    say("");
+                  }}
+                >
+                  编辑
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    confirm(
+                      "删除此模型及本机密钥？用量记录和已有备份会保留。",
+                    ) &&
+                    act("/models/" + m.id, undefined, "已删除模型", "DELETE")
+                  }
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+          </>
+        ) : (
+          <form
+            autoComplete="off"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              act(
+                "/models",
+                {
+                  id: edit?.id,
+                  provider,
+                  model: String(f.get("model")).trim(),
+                  key: f.get("secret") || null,
+                  currency: f.get("currency"),
+                  input_rate: f.get("input") || null,
+                  output_rate: f.get("output") || null,
+                  enabled: f.has("enabled"),
+                },
+                "模型配置已保存",
+              );
+            }}
+          >
+            <label>
+              供应商
+              <select
+                value={provider}
+                disabled={!!edit}
+                onChange={(e) => choose(e.target.value)}
+              >
+                {Object.keys(data.providers).map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+            <small>{data.providers[provider]}</small>
+            <label>
+              模型 ID
+              <input
+                required
+                name="model"
+                defaultValue={edit?.model}
+                placeholder="填写供应商控制台中的模型 ID"
+              />
+            </label>
+            <label>
+              API 密钥
+              <input
+                required={!edit}
+                name="secret"
+                type="password"
+                autoComplete="new-password"
+                placeholder={edit ? "留空保留原密钥" : "只在此处填写"}
+              />
+            </label>
+            <label>
+              每百万 Token 单价
+              <select name="currency" defaultValue={edit?.currency || "CNY"}>
+                <option>CNY</option>
+                <option>USD</option>
+              </select>
+            </label>
+            <div className="rates">
+              <label>
+                输入
+                <input
+                  type="number"
+                  name="input"
+                  min="0"
+                  step="any"
+                  defaultValue={edit?.input_rate ?? ""}
+                  placeholder="可留空"
+                />
+              </label>
+              <label>
+                输出
+                <input
+                  type="number"
+                  name="output"
+                  min="0"
+                  step="any"
+                  defaultValue={edit?.output_rate ?? ""}
+                  placeholder="可留空"
+                />
+              </label>
+            </div>
+            <label>
+              <input
+                type="checkbox"
+                name="enabled"
+                defaultChecked={edit?.enabled}
+              />
+              启用此模型，允许经确认的调用
+            </label>
+            <div className="aiRow">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => pick(undefined)}
+              >
+                取消
+              </button>
+              <button className="primary" disabled={busy}>
+                <Check />
+                保存配置
+              </button>
+            </div>
+          </form>
+        ))}
+      {data && tab === "外发权限" && (
+        <>
+          <p>
+            默认禁止外发。勾选后，可在所有启用的模型中预览并确认发送标题与正文片段。编辑或移入回收站后需重新授权。
+          </p>
+          <input
+            className="filter"
+            placeholder="按标题筛选"
+            value={query}
+            onChange={(e) => filter(e.target.value)}
+          />
+          {entries
+            .filter((n) => n.title.includes(query))
+            .map((n) => (
+              <label className="approval" key={n.id}>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={data.allowed.includes(n.id)}
+                  onChange={(e) =>
+                    act(
+                      "/permission",
+                      { id: n.id, at: n.at, allow: e.target.checked },
+                      "权限已更新",
+                    )
+                  }
+                />
+                {n.title}
+                <small>{n.folder || "收件箱"}</small>
+              </label>
+            ))}
+        </>
+      )}
+      {data && tab === "用量与费用" && (
+        <>
+          <p>
+            累计估算含连接测试，按调用时配置的单价计算。缓存、阶梯定价及折扣以供应商账单为准。
+          </p>
+          {!data.usage.length && <small>尚无调用记录</small>}
+          {["CNY", "USD"].map((c) => {
+            const rows = data.usage.filter((u) => u.currency === c);
+            return (
+              rows.length > 0 && (
+                <div key={c}>
+                  <strong>
+                    {c} 已计价合计{" "}
+                    {Number(
+                      rows.reduce((s, u) => s + Number(u.cost), 0).toFixed(10),
+                    )}
+                  </strong>
+                  {rows.map((u) => (
+                    <div key={u.provider + u.model} className="aiRow">
+                      <div>
+                        {u.provider} · {u.model}
+                        <small>
+                          {u.calls} 次 · 未完成 {u.incomplete} 次 · 未计价{" "}
+                          {u.unpriced} 次
+                        </small>
+                        <small>
+                          输入 {u.tokens_in ?? "未知"} · 输出{" "}
+                          {u.tokens_out ?? "未知"} Token
+                        </small>
+                      </div>
+                      <strong>{u.cost ?? "未计价"}</strong>
+                    </div>
+                  ))}
+                </div>
+              )
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Cloud({
+  model,
+  entries,
+  doc,
+  read,
+  manage,
+}: {
+  model: Model;
+  entries: Entry[];
+  doc?: Entry;
+  read: (n: Entry, l: number) => void;
+  manage: () => void;
+}) {
+  const [scope, select] = useState(doc ? "doc" : "chat"),
+    [question, write] = useState(""),
+    [turns, set] = useState<Turn[]>([]),
+    [plan, preview] = useState<Plan>(),
+    [busy, lock] = useState(false),
+    [msg, say] = useState(""),
+    [carry, include] = useState(false);
+  const controller = useRef<AbortController | null>(null),
+    end = useRef<HTMLDivElement>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [turns]);
+  const context = carry
+    ? turns
+        .filter((t) => t.ok)
+        .slice(-3)
+        .map((t) => "问 " + t.q + "\n答 " + t.a)
+        .join("\n")
+        .slice(-6000)
+    : "";
+  const payload = {
+    id: model.id,
+    scope,
+    doc: doc?.id,
+    question: question.trim(),
+    context,
+  };
+  async function prepare() {
+    if (busy || !question.trim()) return;
+    lock(true);
+    say("");
+    try {
+      preview(await (await request("/preview", payload)).json());
+    } catch (e) {
+      say((e as Error).message);
+    } finally {
+      lock(false);
+    }
+  }
+  async function send() {
+    if (!plan || busy) return;
+    const turn: Turn = {
+      q: question,
+      a: "",
+      refs: plan.refs,
+      status: "正在连接…",
+    };
+    const ctrl = new AbortController();
+    controller.current = ctrl;
+    lock(true);
+    preview(undefined);
+    write("");
+    include(false);
+    function refresh() {
+      set([...turns, { ...turn }]);
+    }
+    refresh();
+    try {
+      const r = await request(
+        "/chat",
+        { ...payload, signature: plan.signature },
+        "POST",
+        ctrl.signal,
+      );
+      const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += chunk.value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop()!;
+        for (const line of lines) {
+          const p = JSON.parse(line);
+          if (p.error) throw Error(p.error);
+          if (p.text) {
+            turn.a += p.text;
+            turn.status = "生成中…";
+          }
+          if (p.done) {
+            turn.ok = true;
+            turn.status =
+              (p.input == null
+                ? "用量未知"
+                : "输入 " + p.input + " · 输出 " + p.output) +
+              " · " +
+              (p.cost == null ? "未计价" : p.currency + " " + p.cost);
+          }
+        }
+        refresh();
+      }
+      if (!turn.ok) throw Error("连接中断");
+    } catch (e) {
+      turn.status = ctrl.signal.aborted
+        ? "已停止，可能产生费用"
+        : (e as Error).message;
+      write(turn.q);
+    } finally {
+      refresh();
+      lock(false);
+      controller.current = null;
+    }
+  }
+  return (
+    <>
+      <div className="thread">
+        {!turns.length && (
+          <div className="intro">
+            <ShieldCheck />
+            <h3>发送前核对资料</h3>
+            <p>只有已授权的笔记会进入检索。每次发送前可查看完整内容。</p>
+            <button className="accent" onClick={manage}>
+              管理模型和权限
+            </button>
+          </div>
+        )}
+        {turns.map((t, i) => (
+          <div key={i} className="answer">
+            <p className="bubble">{t.q}</p>
+            <Markdown
+              skipHtml
+              components={{
+                img: () => null,
+                a: ({ children }) => <span>{children}</span>,
+              }}
+            >
+              {t.a}
+            </Markdown>
+            <small>{t.status}</small>
+            {t.refs.map((r, k) => {
+              const n = entries.find((x) => x.id === r.id);
+              return (
+                n && (
+                  <button
+                    className="citation"
+                    key={k}
+                    onClick={() => read(n, r.line)}
+                  >
+                    [{k + 1}] {r.title} · 第 {r.line} 行
+                  </button>
+                )
+              );
+            })}
+          </div>
+        ))}
+        <div ref={end} />
+      </div>
+      {plan ? (
+        <div className="approvalBox">
+          <strong>
+            确认发送至 {plan.provider} · {plan.model}
+          </strong>
+          <small>共 {plan.refs.length} 段资料 · 本次调用可能计费</small>
+          <pre>{plan.messages.map((m) => m.content).join("\n\n")}</pre>
+          <div className="aiRow">
+            <button onClick={() => preview(undefined)}>返回修改</button>
+            <button className="primary" onClick={send}>
+              确认发送
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="composer">
+          {msg && <p role="alert">{msg}</p>}
+          <div>
+            <select
+              aria-label="知识范围"
+              value={scope}
+              disabled={busy}
+              onChange={(e) => {
+                select(e.target.value);
+                include(false);
+                say("");
+              }}
+            >
+              <option value="chat">仅对话</option>
+              {doc && <option value="doc">当前文档</option>}
+              <option value="library">知识库 · 已授权</option>
+            </select>
+            {turns.some((t) => t.ok) && (
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={carry}
+                  onChange={(e) => include(e.target.checked)}
+                />
+                附上最近对话（最多 3 轮）
+              </label>
+            )}
+            <textarea
+              disabled={busy}
+              value={question}
+              maxLength={4000}
+              placeholder="输入问题，回车预览…"
+              onChange={(e) => write(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  prepare();
+                }
+              }}
+            />
+            <div>
+              <small>{busy ? "请求处理中" : "先预览，再发送"}</small>
+              {busy ? (
+                <button
+                  title="停止"
+                  onClick={() => controller.current?.abort()}
+                >
+                  <Square />
+                </button>
+              ) : (
+                <button
+                  title="预览"
+                  className="send"
+                  disabled={!question.trim()}
+                  onClick={prepare}
+                >
+                  <ArrowUp />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
