@@ -1,5 +1,6 @@
 import { openDB } from "idb";
 
+export type StoredFile = { digest: string; name: string; type: string };
 export type Entry = {
   id: string;
   title: string;
@@ -8,7 +9,7 @@ export type Entry = {
   at: number;
   star?: boolean;
   trash?: boolean;
-  file?: File;
+  file?: File | StoredFile;
 };
 export type Library = {
   folders: string[];
@@ -66,7 +67,7 @@ const db = openDB("brain-web", 1, {
     d.createObjectStore("library");
   },
 });
-export async function load(): Promise<Library> {
+async function localSeed(): Promise<Library> {
   const d = await db;
   const tx = d.transaction("library", "readwrite");
   let data = await tx.store.get("current");
@@ -89,13 +90,120 @@ export async function load(): Promise<Library> {
   await tx.done;
   return data;
 }
-export async function save(next: Library) {
-  const tx = (await db).transaction("library", "readwrite");
-  const current = await tx.store.get("current");
-  if (current?.revision !== next.revision)
+
+async function api<T>(path: string, body?: FormData | object): Promise<T> {
+  const res = await fetch(
+    "/api/" + path,
+    body
+      ? {
+          method: "POST",
+          headers: {
+            "X-Brain": "1",
+            ...(body instanceof FormData
+              ? {}
+              : { "Content-Type": "application/json" }),
+          },
+          body: body instanceof FormData ? body : JSON.stringify(body),
+        }
+      : { cache: "no-store" },
+  );
+  if (res.status === 409)
     throw Error("其他页面已修改资料，请复制未保存的内容后刷新。");
-  const data = { ...next, revision: next.revision + 1 };
-  await tx.store.put(data, "current");
-  await tx.done;
-  return data;
+  if (!res.ok) throw Error("本机数据库暂不可用");
+  return res.json();
+}
+async function storeNote(n: Entry): Promise<Entry> {
+  if (!(n.file instanceof File)) return n;
+  const body = new FormData();
+  body.append("file", n.file);
+  const { digest } = await api<{ digest: string }>("files", body);
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    await n.file.arrayBuffer(),
+  );
+  if (
+    Array.from(new Uint8Array(hash), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("") !== digest
+  )
+    throw Error("附件校验失败");
+  return { ...n, file: { digest, name: n.file.name, type: n.file.type } };
+}
+export async function load(): Promise<Library> {
+  const server = await api<Library | null>("library");
+  const source = await db;
+  const cached: Library | undefined = await source.get("library", "current");
+  if (
+    server &&
+    (!cached || (await source.get("library", "migrated")) === cached.revision)
+  )
+    return server;
+  const local = cached || (await localSeed());
+  const known = new Set(server?.entries.map((n) => n.id));
+  const fresh = local.entries.filter((n) => !known.has(n.id));
+  if (
+    server &&
+    fresh.length &&
+    !confirm(
+      "当前浏览器有 " +
+        fresh.length +
+        " 条旧记录。是否追加到本机数据库？取消将只查看数据库，旧记录仍保留。",
+    )
+  )
+    return server;
+  const entries: Entry[] = [],
+    history: Entry[] = [];
+  const ids = new Set(fresh.map((n) => n.id));
+  for (const n of fresh) entries.push(await storeNote(n));
+  for (const h of local.history)
+    if (ids.has(h.id)) history.push(await storeNote(h));
+  if (!server || entries.length)
+    await api("library", {
+      action: "import",
+      revision: server?.revision ?? 0,
+      folders: local.folders,
+      entries,
+      history,
+    });
+  const check = await api<Library>("library");
+  const verified = (n: Entry, rows: Entry[]) =>
+    rows.some(
+      (v) =>
+        n.id === v.id &&
+        n.at === v.at &&
+        n.title === v.title &&
+        n.body === v.body &&
+        n.folder === v.folder &&
+        !!n.star === !!v.star &&
+        !!n.trash === !!v.trash &&
+        (n.file as StoredFile)?.digest === (v.file as StoredFile)?.digest,
+    );
+  if (
+    !local.entries.every((n) =>
+      verified(entries.find((e) => e.id === n.id) ?? n, check.entries),
+    ) ||
+    !history.every((n) => verified(n, check.history))
+  )
+    throw Error("旧资料和数据库记录不一致，请先保留浏览器数据，核对后再合并。");
+  await source.put("library", local.revision, "migrated");
+  return check;
+}
+
+export async function save(next: Library, previous: Library) {
+  const folder = next.folders.length > previous.folders.length;
+  const first = folder ? undefined : await storeNote(next.entries[0]);
+  const editing =
+    next.history.length > previous.history.length ||
+    next.entries.length > previous.entries.length;
+  const { revision } = await api<{ revision: number }>("library", {
+    revision: previous.revision,
+    action: folder ? "folder" : editing ? "save" : "toggle",
+    folders: folder ? next.folders.slice(-1) : [],
+    entries: first ? [first] : [],
+  });
+  return {
+    ...next,
+    revision,
+    entries: first ? [first, ...next.entries.slice(1)] : next.entries,
+  };
 }

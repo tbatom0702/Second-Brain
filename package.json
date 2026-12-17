@@ -2,11 +2,13 @@
   "name": "second-brain",
   "type": "module",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "dev": "vite build --watch",
     "build": "tsc --noEmit && vite build",
-    "start": "vite preview --host 127.0.0.1 --port 4173 --strictPort"
+    "start": ".venv\\Scripts\\python.exe -m backend.start",
+    "backup": ".venv\\Scripts\\python.exe -m backend.backup",
+    "test": ".venv\\Scripts\\python.exe -m backend.check"
   },
   "dependencies": {
     "@types/react": "^19.3.4",

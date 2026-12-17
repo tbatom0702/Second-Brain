@@ -72,13 +72,40 @@ const empty = (): Entry => ({
   at: Date.now(),
   folder: "",
 });
-function Preview({ file }: { file: File }) {
+function Preview({ file }: { file: NonNullable<Entry["file"]> }) {
   const [url, set] = useState("");
   useEffect(() => {
-    const src = URL.createObjectURL(file);
-    set(src);
-    return () => URL.revokeObjectURL(src);
+    let url = "",
+      active = true;
+    set("");
+    const media =
+      /^(image\/(png|jpeg|webp)|audio\/(wav|mpeg|mp4|x-wav)|application\/pdf)$/.test(
+        file.type,
+      )
+        ? file.type
+        : "application/octet-stream";
+    async function preview() {
+      const data =
+        file instanceof File
+          ? file
+          : await fetch("/api/files/" + file.digest).then((r) => {
+              if (!r.ok) throw Error();
+              return r.blob();
+            });
+      if (active) {
+        url = URL.createObjectURL(new Blob([data], { type: media }));
+        set(url);
+      }
+    }
+    preview().catch(() => {
+      if (active) set("failed");
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
   }, [file]);
+  if (url === "failed") return <p role="alert">附件读取失败，请刷新重试。</p>;
   if (!url) return null;
   return (
     <>
@@ -185,14 +212,14 @@ function App({ initial }: { initial: Library }) {
     if (busy) return;
     lock(true);
     try {
-      set(await save(data));
+      set(await save(data, db));
       warn("");
       done();
     } catch (e) {
       warn(
         e instanceof Error && e.message.startsWith("其他")
           ? e.message
-          : "未保存，请检查浏览器存储空间。",
+          : "保存失败，请检查本机后端和数据库。",
       );
     } finally {
       lock(false);
@@ -510,7 +537,7 @@ function App({ initial }: { initial: Library }) {
             <div>
               <button title="本地资料与导出" onClick={() => open("存储")}>
                 <HardDrive />
-                本地工作区
+                本机数据库
               </button>
               <button
                 title={dark ? "切换浅色" : "切换深色"}
@@ -973,7 +1000,8 @@ function App({ initial }: { initial: Library }) {
         {modal === "存储" && (
           <>
             <p>
-              资料仅保存在当前浏览器的此站点中。清除站点数据会丢失记录。起始内容整理自项目讨论。
+              已连接本机
+              PostgreSQL。笔记、附件和历史版本保存在本机数据库。原型期浏览器资料保留为旧副本。
             </p>
             <p>
               导出包含文字、历史版本、回收站和附件名称。附件原件请在阅读页单独下载。
@@ -992,5 +1020,7 @@ const root = createRoot(document.getElementById("root")!);
 load()
   .then((initial) => root.render(<App initial={initial} />))
   .catch(() =>
-    root.render("无法打开本地资料，请允许浏览器使用站点存储后重试。"),
+    root.render(
+      "无法载入资料，请检查本机后端和数据库，保留浏览器数据后刷新重试。",
+    ),
   );
