@@ -125,7 +125,7 @@ export function Manager({
               <button
                 className="primary"
                 onClick={() => {
-                  choose(Object.keys(data.providers)[0]);
+                  choose("OpenAI");
                   pick(null);
                   say("");
                 }}
@@ -225,20 +225,28 @@ export function Manager({
               <input
                 required
                 name="model"
-                defaultValue={edit?.model}
+                key={provider}
+                readOnly={provider === "qwen3-8-27b"}
+                defaultValue={
+                  provider === "qwen3-8-27b" ? "Qwen3.8-27B" : edit?.model
+                }
                 placeholder="填写供应商控制台中的模型 ID"
               />
             </label>
-            <label>
-              API 密钥
-              <input
-                required={!edit}
-                name="secret"
-                type="password"
-                autoComplete="new-password"
-                placeholder={edit ? "留空保留原密钥" : "只在此处填写"}
-              />
-            </label>
+            {provider === "qwen3-8-27b" ? (
+              <small>局域网 HTTP 明文传输，不发送 API 密钥。</small>
+            ) : (
+              <label>
+                API 密钥
+                <input
+                  required={!edit}
+                  name="secret"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={edit ? "留空保留原密钥" : "只在此处填写"}
+                />
+              </label>
+            )}
             <label>
               每百万 Token 单价
               <select name="currency" defaultValue={edit?.currency || "CNY"}>
@@ -382,7 +390,9 @@ export function Cloud({
   read: (n: Entry, l: number) => void;
   manage: () => void;
 }) {
-  const [scope, select] = useState(doc ? "doc" : "chat"),
+  const [scope, select] = useState(
+      doc && model.provider !== "qwen3-8-27b" ? "doc" : "chat",
+    ),
     [question, write] = useState(""),
     [turns, set] = useState<Turn[]>([]),
     [plan, preview] = useState<Plan>(),

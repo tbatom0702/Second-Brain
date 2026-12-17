@@ -39,10 +39,12 @@ export function Assistant({
     [log, set] = useState<Reply[]>([]);
   const [config, update] =
     useState<Awaited<ReturnType<typeof configuration>>>();
-  const [choice, select] = useState(localStorage.getItem("aiModel") || "");
+  const [choice, select] = useState(localStorage.getItem("aiModel"));
   const [session, clear] = useState(0);
   const models = config?.models.filter((m) => m.enabled) || [];
-  const selected = models.find((m) => m.id === choice);
+  const selected = models.find((m) =>
+    choice === null ? m.provider === "qwen3-8-27b" : m.id === choice,
+  );
   useEffect(() => {
     let active = true;
     configuration()

@@ -16,7 +16,9 @@ from pydantic import BaseModel, Field, SecretStr
 from .db import connect
 
 router = APIRouter(prefix="/api/ai")
+LAN_PROVIDER = "qwen3-8-27b"
 ENDPOINTS = {
+    LAN_PROVIDER: "http://10.10.60.20:8877/v1/chat/completions",
     "OpenAI": "https://api.openai.com/v1/chat/completions",
     "DeepSeek": "https://api.deepseek.com/chat/completions",
     "通义千问（北京）": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -63,7 +65,11 @@ def configure(m:Model):
                       (m.provider,m.model,m.id)).fetchone():
             raise HTTPException(409,"该模型已配置，请直接编辑")
         key=m.key.get_secret_value().strip() if m.key else ""
-        if key:
+        if m.provider == LAN_PROVIDER:
+            if key or m.model != "Qwen3.8-27B":
+                raise HTTPException(400,"此局域网配置仅允许指定模型，禁止传入密钥")
+            encrypted=b""
+        elif key:
             if not re.fullmatch(r"[!-~]{6,4096}",key):
                 raise HTTPException(400,"密钥格式异常")
             encrypted=win32crypt.CryptProtectData(key.encode(),"第二大脑",m.provider.encode(),None,None,1)
@@ -188,14 +194,17 @@ def generate(m,messages,kind):
     error="响应中断，请检查模型及网络"
     try:
         try:
-            key=win32crypt.CryptUnprotectData(m["secret"],provider.encode(),None,None,1)[1].decode()
+            headers={}
+            if provider != LAN_PROVIDER:
+                key=win32crypt.CryptUnprotectData(m["secret"],provider.encode(),None,None,1)[1].decode()
+                headers["Authorization"]="Bearer "+key
         except Exception:
             raise ValueError("密钥不可用")
         body=dict(model=m["model"],messages=messages,stream=True,stream_options={"include_usage":True})
         if provider=="OpenAI":
             body["store"]=False
         received=False
-        with httpx.stream("POST",ENDPOINTS[provider],headers={"Authorization":"Bearer "+key},
+        with httpx.stream("POST",ENDPOINTS[provider],headers=headers,
                           json=body,timeout=90,follow_redirects=False,trust_env=False) as response:
             if response.status_code!=200:
                 error=f"供应商返回 HTTP {response.status_code}，请检查密钥、模型权限或余额"
