@@ -37,3 +37,17 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 GRANT SELECT,INSERT,UPDATE,DELETE ON ai_models,ai_allowed TO brain_web;
 GRANT SELECT,INSERT,UPDATE ON ai_usage TO brain_web;
 ALTER TABLE ai_allowed ADD COLUMN IF NOT EXISTS model_id uuid REFERENCES ai_models(id) ON DELETE CASCADE;
+CREATE TABLE IF NOT EXISTS review_tasks (
+ id uuid PRIMARY KEY, spec jsonb NOT NULL, model_version uuid NOT NULL,
+ version uuid NOT NULL, due timestamptz, seen jsonb NOT NULL DEFAULT '{}',
+ deleted boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS review_runs (
+ id uuid PRIMARY KEY, task uuid NOT NULL REFERENCES review_tasks(id),
+ started timestamptz NOT NULL DEFAULT now(), finished timestamptz,
+ state text NOT NULL, detail jsonb NOT NULL, result text NOT NULL DEFAULT '',
+ message text NOT NULL DEFAULT '', archived uuid REFERENCES notes(id)
+);
+CREATE INDEX IF NOT EXISTS review_recent ON review_runs(started DESC);
+CREATE INDEX IF NOT EXISTS review_due ON review_tasks(due) WHERE due IS NOT NULL;
+GRANT SELECT,INSERT,UPDATE ON review_tasks,review_runs TO brain_web;

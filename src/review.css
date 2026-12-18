@@ -1,0 +1,198 @@
+.reviews {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+}
+.reviews .aiTabs .active {
+  color: var(--blue);
+  background: var(--tint);
+}
+.reviews small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.reviews .revLine,
+.reviews .revItem {
+  white-space: normal;
+  justify-content: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.reviews .revItem {
+  width: 100%;
+  text-align: left;
+  padding: 16px 6px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.revItem > div {
+  flex: 1;
+  min-width: 135px;
+  overflow-wrap: anywhere;
+}
+.revItem strong {
+  display: block;
+  margin-bottom: 5px;
+}
+.reviews .revLine {
+  margin: 4px 0 12px;
+}
+.reviews form {
+  margin-top: 16px;
+}
+.reviews form .revLine {
+  margin: 0;
+}
+.reviews .revLine button,
+.reviews .revItem button {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.revEmpty {
+  text-align: center;
+  margin: 36px auto;
+  padding: 15px;
+  color: var(--muted);
+  line-height: 1.8;
+}
+.revEmpty > svg {
+  width: 38px;
+  height: 38px;
+  color: var(--blue);
+  stroke-width: 1.4;
+}
+.revEmpty h3 {
+  color: var(--ink);
+  margin: 12px auto 4px;
+}
+.revEmpty p {
+  margin: 4px 0 12px;
+}
+.revEmpty button {
+  margin: auto;
+}
+.reviews form,
+.reviews form > * {
+  min-width: 0;
+}
+.reviewGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.reviews label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.reviews label:not(:has([type="checkbox"])) {
+  flex-direction: column;
+  align-items: stretch;
+}
+.reviews input:not([type="checkbox"]),
+.reviews select,
+.reviews textarea {
+  background: var(--paper);
+  font: inherit;
+  border: 1px solid var(--line);
+  padding: 9px;
+  border-radius: 7px;
+  max-width: 100%;
+}
+.reviews textarea {
+  height: auto;
+  line-height: 1.7;
+  resize: vertical;
+}
+.reviews form {
+  gap: 10px;
+}
+.reviews form > label {
+  background: transparent;
+  padding: 0;
+}
+.reviews form label:has(input[type="checkbox"]) {
+  padding: 3px 0;
+  background: transparent;
+}
+.reviews .revLine:last-child {
+  position: sticky;
+  z-index: 1;
+  bottom: -24px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.revChoices {
+  max-height: 126px;
+  overflow: auto;
+  padding: 10px;
+  background: var(--rail);
+  border-radius: 9px;
+}
+.revChoices input:not([type="checkbox"]) {
+  width: 100%;
+}
+.revChoices label {
+  margin-top: 8px;
+}
+.reviews input[type="checkbox"] {
+  accent-color: var(--blue);
+  flex: none;
+}
+.reviews pre {
+  max-height: 39vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  background: var(--rail);
+  padding: 14px;
+  border-radius: 8px;
+  font-family: inherit;
+  line-height: 1.8;
+}
+.reviews details {
+  padding: 3px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.reviews summary {
+  padding: 8px 4px;
+  cursor: pointer;
+  color: var(--blue);
+}
+.reviews textarea[name="body"] {
+  height: clamp(134px, 19vh, 230px);
+}
+.reviews .revItem small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.reviews [role="alert"] {
+  color: #d34545;
+}
+@media (max-width: 600px) {
+  .reviewGrid {
+    grid-template-columns: 1fr;
+  }
+  .reviews .aiTabs {
+    gap: 1px;
+  }
+  .reviews .aiTabs button {
+    padding: 6px;
+    font-size: 13px;
+  }
+  .revItem > div {
+    flex-basis: 100%;
+  }
+  .reviews .revLine button {
+    padding: 6px;
+  }
+}

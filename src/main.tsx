@@ -9,6 +9,7 @@ import {
 import remarkGfm from "remark-gfm";
 import "./editor.css";
 const Writer = lazy(() => import("./Writer"));
+const Reviews = lazy(() => import("./Reviews"));
 import { Manager } from "./AI";
 import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
@@ -42,6 +43,7 @@ import {
   HardDrive,
   Layers3,
   Sparkles,
+  CalendarClock,
   ChevronRight,
   FileImage,
   Headphones,
@@ -560,6 +562,10 @@ function App({ initial }: { initial: Library }) {
             />
           </nav>
           <footer>
+            <button className="aiSettings" onClick={() => open("复盘中心")}>
+              <CalendarClock />
+              复盘中心
+            </button>
             <button className="aiSettings" onClick={() => open("模型")}>
               <Sparkles />
               AI 管理中心
@@ -724,6 +730,15 @@ function App({ initial }: { initial: Library }) {
                   {doc.body.replace(/\s/g, "").length} 字
                 </div>
                 <Attributes n={doc} />
+                {/^复盘记录 [0-9a-f-]{36}$/.test(doc.source || "") && (
+                  <button
+                    className="accent"
+                    onClick={() => open("复盘来源", doc)}
+                  >
+                    <History />
+                    查看提炼记录与原文快照
+                  </button>
+                )}
                 {!doc.trash && <AssistTools key={doc.id} note={doc} />}
                 <Outline
                   body={doc.body}
@@ -1009,11 +1024,13 @@ function App({ initial }: { initial: Library }) {
                   ? "批量整理"
                   : modal === "模型"
                     ? "AI 管理中心"
-                    : modal === "存储"
-                      ? "本地资料"
-                      : modal === "历史"
-                        ? "历史版本"
-                        : item.folder || "未分类"}
+                    : modal === "复盘中心" || modal === "复盘来源"
+                      ? "复盘中心"
+                      : modal === "存储"
+                        ? "本地资料"
+                        : modal === "历史"
+                          ? "历史版本"
+                          : item.folder || "未分类"}
             </strong>
             <button
               disabled={busy}
@@ -1027,6 +1044,21 @@ function App({ initial }: { initial: Library }) {
           </div>
         )}
         {error && <p role="alert">{error}</p>}
+        {(modal === "复盘中心" || modal === "复盘来源") && (
+          <Suspense fallback={<p>加载复盘中心…</p>}>
+            <Reviews
+              origin={modal === "复盘来源" ? item : undefined}
+              db={db}
+              commit={set}
+              manage={() => open("模型")}
+              read={(note) => {
+                open();
+                nav(0);
+                read(note);
+              }}
+            />
+          </Suspense>
+        )}
         {modal === "编辑" && (
           <Suspense fallback={<p>加载编辑器…</p>}>
             <Writer
