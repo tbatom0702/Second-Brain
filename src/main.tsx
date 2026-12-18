@@ -11,6 +11,7 @@ import "./editor.css";
 const Writer = lazy(() => import("./Writer"));
 const Reviews = lazy(() => import("./Reviews"));
 const Voice = lazy(() => import("./Voice"));
+const Parsing = lazy(() => import("./Parsing"));
 import { Manager } from "./AI";
 import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
@@ -52,6 +53,7 @@ import {
   Sparkles,
   CalendarClock,
   Mic,
+  ScanText,
   SlidersHorizontal,
   ChevronRight,
   FileImage,
@@ -613,6 +615,10 @@ function App({ initial }: { initial: Library }) {
             />
           </nav>
           <footer>
+            <button className="aiSettings" onClick={() => open("解析中心")}>
+              <ScanText />
+              解析中心
+            </button>
             <button className="aiSettings" onClick={() => open("语音收件箱")}>
               <Mic />
               语音收件箱
@@ -645,7 +651,7 @@ function App({ initial }: { initial: Library }) {
             hidden
             type="file"
             ref={upload}
-            accept=".md,.txt,.pdf,.jpg,.jpeg,.png,.webp,.mp3,.wav,.m4a"
+            accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.md,.txt,.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff,.mp3,.wav,.m4a"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) importFile(f);
@@ -799,6 +805,19 @@ function App({ initial }: { initial: Library }) {
                   body={doc.body}
                   go={(line) => jump({ id: doc.id, line })}
                 />
+                {doc.file &&
+                  !doc.trash &&
+                  /\.(docx?|xlsx?|pptx?|pdf|txt|md|png|jpe?g|webp|gif|bmp|tiff?)$/i.test(
+                    doc.file.name,
+                  ) && (
+                    <button
+                      className="accent"
+                      onClick={() => open("解析结果", doc)}
+                    >
+                      <ScanText />
+                      查看解析结果
+                    </button>
+                  )}
                 {doc.file && <Preview file={doc.file} />}
                 <div className="prose">
                   <Markdown
@@ -1079,7 +1098,12 @@ function App({ initial }: { initial: Library }) {
                   ? "批量整理"
                   : modal === "模型"
                     ? "AI 管理中心"
-                    : modal === "语音收件箱" || modal === "自动归档设置"
+                    : [
+                          "语音收件箱",
+                          "自动归档设置",
+                          "解析中心",
+                          "解析结果",
+                        ].includes(modal)
                       ? modal
                       : modal === "复盘中心" || modal === "复盘来源"
                         ? "复盘中心"
@@ -1108,6 +1132,19 @@ function App({ initial }: { initial: Library }) {
             save={mutate}
             busy={busy}
           />
+        )}
+        {(modal === "解析中心" || modal === "解析结果") && (
+          <Suspense fallback={<p>加载解析中心…</p>}>
+            <Parsing
+              initial={modal === "解析结果" ? item.id : undefined}
+              commit={set}
+              read={(n) => {
+                open();
+                nav(0);
+                read(n);
+              }}
+            />
+          </Suspense>
         )}
         {modal === "语音收件箱" && (
           <Suspense fallback={<p>加载收件箱…</p>}>

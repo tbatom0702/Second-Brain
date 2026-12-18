@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .db import ROOT, connect
 from .catalog import ROUTES, ordered
+from .parsing import enqueue, router as parsing_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 HOST = "127.0.0.1:4173"
@@ -176,6 +177,8 @@ def change(payload: Change):
                 db.execute("INSERT INTO versions(note_id,data,attachment) SELECT id,data,attachment FROM notes WHERE id=%s", (note.id,))
             db.execute("""INSERT INTO notes VALUES (%s,%s,%s)
                 ON CONFLICT(id) DO UPDATE SET data=excluded.data,attachment=excluded.attachment""", note.values())
+            if note.file and (not old or (old[0].get("file") or {}).get("digest") != note.file.digest):
+                enqueue(db,note.model_dump(mode="json"))
         if importing:
             ids = {n.id for n in payload.entries}
             for version in reversed(payload.history):
@@ -275,4 +278,5 @@ from .review import router as review_router
 app.include_router(review_router)
 from .voice import router as voice_router
 app.include_router(voice_router)
+app.include_router(parsing_router)
 app.mount("/", StaticFiles(directory=ROOT / "dist", html=True))

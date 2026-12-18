@@ -67,3 +67,11 @@ CREATE TABLE IF NOT EXISTS voice_items (
 CREATE INDEX IF NOT EXISTS voice_recent ON voice_items(received DESC);
 GRANT SELECT,UPDATE ON voice_config TO brain_web;
 GRANT SELECT,INSERT,UPDATE ON voice_items TO brain_web;
+CREATE TABLE IF NOT EXISTS extractions (
+ note_id uuid PRIMARY KEY REFERENCES notes(id),
+ digest text NOT NULL REFERENCES attachments(digest),
+ kind text NOT NULL, state text NOT NULL, requested_at bigint NOT NULL,
+ updated timestamptz DEFAULT now(), result text NOT NULL DEFAULT '',
+ message text NOT NULL DEFAULT ''
+);
+GRANT SELECT,INSERT,UPDATE ON extractions TO brain_web;

@@ -1,0 +1,89 @@
+.parseCenter {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.parseCenter p,
+.parseCenter small {
+  color: var(--muted);
+  line-height: 1.65;
+}
+.parseInfo,
+.parseHead,
+.parseItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.parseInfo {
+  background: var(--rail);
+  padding: 16px;
+  border-radius: 10px;
+  align-items: start;
+}
+.parseInfo svg {
+  color: var(--blue);
+  width: 24px;
+  height: 24px;
+}
+.parseInfo p {
+  margin: 5px 0 0;
+}
+.parseHead {
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.parseHead input {
+  flex: 1;
+  min-width: 120px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+}
+.parseHead button,
+.parseHead select {
+  font-size: 13px;
+  padding: 8px;
+}
+.parseItem {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  border-bottom: 1px solid var(--line);
+  padding: 16px 3px;
+}
+.parseItem b {
+  width: 50px;
+  color: var(--blue);
+  font-size: 12px;
+}
+.parseItem div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.parseItem small {
+  display: block;
+  margin-top: 5px;
+}
+.parseItem span {
+  font-size: 13px;
+}
+.parseItem .done {
+  color: #188855;
+}
+.parseItem .failed {
+  color: #da5544;
+}
+.parseCenter pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 46vh;
+  overflow: auto;
+  line-height: 1.8;
+  font-family: inherit;
+  background: var(--rail);
+  border-radius: 8px;
+  padding: 14px;
+}

@@ -58,6 +58,8 @@ def check():
                 check_voice(client,connect)
                 from .check_catalog import check_catalog
                 check_catalog(client,connect)
+                from .check_parsing import check_parsing
+                check_parsing(client,connect)
             backup(name).unlink()
             print("隔离库接口和备份恢复校验完成")
 

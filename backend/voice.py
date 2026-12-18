@@ -245,6 +245,8 @@ def ingest(event,origin,text,raw=None,name="",session=None,at=None):
         db.execute("INSERT INTO notes VALUES (%s,%s,%s)",(ident,Jsonb(note),note.get("file",{}).get("digest")))
         if media:
             state="attachment"
+            from .parsing import enqueue
+            enqueue(db,note)
         db.execute("""INSERT INTO voice_items(note_id,event,origin,raw_digest,raw_name,transcript,engine,state,original_at)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(ident,event,origin,digest,name,text,engine,state,at))
         db.execute("UPDATE library SET revision=revision+1")
