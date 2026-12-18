@@ -439,6 +439,22 @@ export default function Writer({ initial, db, commit, finish }: Props) {
           ))}
         </select>
         <span className="spacer" />
+        {!old && !note.file && (
+          <select
+            aria-label="采集来源"
+            value={note.source || "随手记录"}
+            onChange={(e) =>
+              modify({
+                source: e.target.value,
+                folder: db.routes?.[e.target.value] || "",
+              })
+            }
+          >
+            {["随手记录", "网页收藏"].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        )}
         <button type="button" onClick={switchMode}>
           {source ? <PenLine /> : <FileCode />}
           {source ? "富文本" : "源码"}
@@ -459,7 +475,12 @@ export default function Writer({ initial, db, commit, finish }: Props) {
         onChange={(e) => modify({ title: e.target.value })}
       />
       <div onChange={properties}>
-        <Properties item={note} />
+        <Properties
+          key={
+            !old && !note.file && note.source === "网页收藏" ? "web" : "note"
+          }
+          item={note}
+        />
       </div>
       <input
         type="file"

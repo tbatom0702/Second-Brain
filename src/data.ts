@@ -18,6 +18,7 @@ export type Entry = {
   file?: File | StoredFile;
 };
 export type Library = {
+  routes?: Record<string,string>;
   folders: string[];
   entries: Entry[];
   revision: number;

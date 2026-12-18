@@ -9,6 +9,16 @@ import {
   ChevronRight,
   Headphones,
   FileText,
+  Brain,
+  Briefcase,
+  ChartNoAxesCombined,
+  Heart,
+  Layers,
+  CalendarClock,
+  Gem,
+  Settings,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { type Entry, levels, privacyNames, parseTags } from "./data";
 import "./knowledge.css";
@@ -60,7 +70,24 @@ export function Directory({
   function tree(root: string): React.ReactNode {
     return children.get(root)?.map((f) => {
       const index = indices.get(f)!,
-        Icon = [BookMarked, PanelsTopLeft, Cpu, Sprout][index] || Folder;
+        Icon = root
+          ? Folder
+          : (
+              {
+                "00": Layers,
+                "01": Brain,
+                "02": Briefcase,
+                "03": ChartNoAxesCombined,
+                "04": Cpu,
+                "05": PanelsTopLeft,
+                "06": BookMarked,
+                "07": Heart,
+                "08": Sprout,
+                "09": CalendarClock,
+                "10": Gem,
+                "99": Settings,
+              } as Record<string, typeof Folder>
+            )[f.slice(0, 2)] || Folder;
       const show = expanded.includes(f);
       return (
         <div className="directory" key={f}>
@@ -133,6 +160,70 @@ export function Directory({
 }
 
 type Mutation = (payload: object, dest?: string) => void;
+export function Routing({
+  folders,
+  routes,
+  save,
+  busy,
+}: {
+  folders: string[];
+  routes: Record<string, string>;
+  save: Mutation;
+  busy: boolean;
+}) {
+  return (
+    <form
+      className="routing"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save({
+          action: "routes",
+          routes: Object.fromEntries(new FormData(e.currentTarget)),
+        });
+      }}
+    >
+      <small>
+        仅影响之后的资料。选择收件箱可取消自动归档。复盘结果仍需本人审核。
+      </small>
+      {[
+        "微信语音",
+        "微信文字",
+        "微信图片",
+        "微信文件",
+        "本地录音",
+        "文档资料",
+        "图片与截图",
+        "网页收藏",
+        "随手记录",
+        "每日复盘",
+        "每周复盘",
+        "每月复盘",
+        "年度复盘",
+        "专项分析",
+      ].map((s, i) => (
+        <div key={s}>
+          {i === 0 || i === 4 || i === 9 ? (
+            <strong>
+              {i === 0 ? "微信接收" : i === 4 ? "本机采集" : "复盘归档"}
+            </strong>
+          ) : null}
+          <label>
+            {s}
+            <select name={s} defaultValue={routes[s] || ""}>
+              <option value="">收件箱</option>
+              {folders.map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ))}
+      <button disabled={busy} className="primary">
+        保存映射
+      </button>
+    </form>
+  );
+}
 export function FolderForm({
   path,
   folders,
@@ -146,6 +237,11 @@ export function FolderForm({
 }) {
   const [child, setChild] = useState(false);
   const editing = !!path && !child;
+  const siblings = folders.filter(
+    (f) =>
+      f.split("/").slice(0, -1).join("/") ===
+      path.split("/").slice(0, -1).join("/"),
+  );
   return (
     <form
       key={String(child)}
@@ -162,6 +258,26 @@ export function FolderForm({
     >
       {path && (
         <div className="tools">
+          {editing && (
+            <>
+              <button
+                type="button"
+                disabled={busy || siblings[0] === path}
+                onClick={() => save({ action: "up", path }, path)}
+              >
+                <ArrowUp />
+                上移
+              </button>
+              <button
+                type="button"
+                disabled={busy || siblings.at(-1) === path}
+                onClick={() => save({ action: "down", path }, path)}
+              >
+                <ArrowDown />
+                下移
+              </button>
+            </>
+          )}
           <button
             type="button"
             className={!child ? "on" : ""}
@@ -213,7 +329,7 @@ export function FolderForm({
               confirm(
                 "删除目录“" +
                   path +
-                  "”？笔记将移到收件箱并撤销外发授权。含子目录时无法删除。",
+                  "”？笔记将移到收件箱并撤销外发授权，对应来源改投收件箱。含子目录时无法删除。",
               ) && save({ action: "remove", path })
             }
           >

@@ -14,7 +14,13 @@ const Voice = lazy(() => import("./Voice"));
 import { Manager } from "./AI";
 import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
-import { Directory, FolderForm, BatchForm, Attributes } from "./Knowledge";
+import {
+  Directory,
+  FolderForm,
+  BatchForm,
+  Attributes,
+  Routing,
+} from "./Knowledge";
 import { Pin } from "lucide-react";
 import "./ai.css";
 import { useState, useRef, useEffect } from "react";
@@ -46,6 +52,7 @@ import {
   Sparkles,
   CalendarClock,
   Mic,
+  SlidersHorizontal,
   ChevronRight,
   FileImage,
   Headphones,
@@ -175,6 +182,37 @@ function App({ initial }: { initial: Library }) {
   const folder = db.folders[page - 4],
     name = folder || pages[page];
   const active = db.entries.filter((n) => !n.trash);
+  useEffect(() => {
+    if (modal || busy) return;
+    let live = true;
+    async function sync() {
+      if (document.hidden) return;
+      try {
+        const revision = await fetch("/api/library/revision").then((r) =>
+          r.json(),
+        );
+        if (!live || revision <= db.revision) return;
+        const next = await load();
+        if (!live) return;
+        if (folder)
+          go(
+            next.folders.includes(folder)
+              ? next.folders.indexOf(folder) + 4
+              : 0,
+          );
+        set(next);
+      } catch {
+        /* 本机服务重启时，下一轮继续同步 */
+      }
+    }
+    const timer = setInterval(sync, 10000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [modal, busy, db.revision, folder]);
   const scope = (i: number) =>
     i === 3
       ? db.entries.filter((n) => n.trash)
@@ -272,9 +310,15 @@ function App({ initial }: { initial: Library }) {
     if (f.size > 50 * 1024 ** 2) return warn("单个文件不能超过 50 MB。");
     try {
       const text = /\.(md|txt)$/i.test(f.name) ? await f.text() : "";
+      const source = f.type.startsWith("image/")
+        ? "图片与截图"
+        : f.type.startsWith("audio/")
+          ? "本地录音"
+          : "文档资料";
       open("编辑", {
         ...empty(),
-        folder: folder || "",
+        source,
+        folder: db.routes?.[source] ?? folder ?? "",
         title: f.name,
         body: text,
         file: f,
@@ -491,7 +535,8 @@ function App({ initial }: { initial: Library }) {
                 onClick={() =>
                   open("编辑", {
                     ...empty(),
-                    folder: doc?.folder || folder || "",
+                    source: "随手记录",
+                    folder: folder ?? db.routes?.["随手记录"] ?? "",
                   })
                 }
               >
@@ -526,6 +571,10 @@ function App({ initial }: { initial: Library }) {
             </div>
             <div className="section">
               知识库
+              <span className="spacer" />
+              <button title="自动归档设置" onClick={() => open("自动归档设置")}>
+                <SlidersHorizontal />
+              </button>
               <button
                 title="新建分类"
                 onClick={() => {
@@ -1030,7 +1079,7 @@ function App({ initial }: { initial: Library }) {
                   ? "批量整理"
                   : modal === "模型"
                     ? "AI 管理中心"
-                    : modal === "语音收件箱"
+                    : modal === "语音收件箱" || modal === "自动归档设置"
                       ? modal
                       : modal === "复盘中心" || modal === "复盘来源"
                         ? "复盘中心"
@@ -1052,6 +1101,14 @@ function App({ initial }: { initial: Library }) {
           </div>
         )}
         {error && <p role="alert">{error}</p>}
+        {modal === "自动归档设置" && (
+          <Routing
+            folders={db.folders}
+            routes={db.routes || {}}
+            save={mutate}
+            busy={busy}
+          />
+        )}
         {modal === "语音收件箱" && (
           <Suspense fallback={<p>加载收件箱…</p>}>
             <Voice

@@ -93,3 +93,30 @@
     height: 23vh;
   }
 }
+.routing label {
+  justify-content: space-between;
+  font-size: 14px;
+}
+.routing select {
+  width: 75%;
+  padding: 7px;
+  font-size: 13px;
+}
+.routing strong {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  color: var(--blue);
+}
+.routing .primary {
+  justify-self:end;
+}
+.directory .row>button:first-child {
+  flex: 0 0 17px;
+  width:17px;
+}
+.directory .row .folderLabel span{
+  white-space:normal;
+  overflow-wrap:anywhere;
+  text-align:left;
+}

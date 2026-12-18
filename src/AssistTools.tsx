@@ -239,7 +239,18 @@ function Review({
       if (task === "标签与分类") {
         const result = classify(text);
         setAttrs(result);
-        move(folders.find((f) => f === result.folder) || note.folder);
+        const matches = folders.filter(
+          (f) =>
+            f
+              .split("/")
+              .at(-1)
+              ?.replace(/^\d+ · /, "") === result.folder,
+        );
+        move(
+          !note.folder.startsWith("00 · ") && matches.length === 1
+            ? matches[0]
+            : note.folder,
+        );
       }
       complete(true);
     } catch (e) {

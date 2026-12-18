@@ -150,7 +150,7 @@ def download(media):
         for part in r.iter_bytes():
             buf.extend(part)
             if len(buf)>LIMIT+16:
-                raise ValueError()
+                raise OverflowError("微信附件超过 24 MB")
     return decrypt(bytes(buf),media["aes_key"])
 
 
@@ -205,9 +205,10 @@ def ingest(event,origin,text,raw=None,name="",session=None,at=None):
     text=text.replace("\x00","").strip()
     if not text and not raw:
         raise ValueError("消息为空")
-    play=audio(raw) if raw else None
+    media=origin in ("微信图片","微信文件")
+    play=audio(raw) if raw and not media else None
     with ai.connect() as db:
-        db.execute("SELECT revision FROM library FOR UPDATE")
+        routes=db.execute("SELECT routes FROM library FOR UPDATE").fetchone()[0] or {}
         active,auto,has_key=db.execute("SELECT session,auto_asr,asr_key IS NOT NULL FROM voice_config FOR SHARE").fetchone()
         if session and active!=session:
             return
@@ -219,10 +220,22 @@ def ingest(event,origin,text,raw=None,name="",session=None,at=None):
         digest=None
         engine=("微信转写" if origin=="微信语音" else "微信文本" if session else "手动录入") if text else ""
         title=text[:32].splitlines()[0] if text else "语音 · "+datetime.fromtimestamp(at/1000).strftime("%m-%d %H:%M")
-        note=dict(id=str(ident),title=title,folder="",body=tidy(text),source=origin,at=at,created=at,
+        target=routes.get("本地录音" if origin=="本机上传" else origin,"")
+        note=dict(id=str(ident),title=title,folder=target,body=tidy(text),source=origin,at=at,created=at,
                   level=0,privacy=1,tags=["语音" if raw else "微信"],trash=False,star=False,pinned=False)
         state="done" if text else "waiting"
-        if play:
+        if media:
+            digest=store(db,raw)
+            mime="application/octet-stream"
+            for prefix,kind in [(b"\xff\xd8\xff","image/jpeg"),(b"\x89PNG\r\n\x1a\n","image/png"),
+                                (b"%PDF-","application/pdf"),(b"GIF8","image/gif")]:
+                if raw.startswith(prefix):
+                    mime=kind
+            if raw.startswith(b"RIFF") and raw[8:12]==b"WEBP":
+                mime="image/webp"
+            name=name or "微信图片."+mime.split("/")[-1]
+            note.update(title=name,tags=[origin],file=dict(name=name,type=mime,digest=digest))
+        elif play:
             payload,ext,mime=play
             digest=store(db,raw)
             name=name or ("微信语音.opusraw" if raw.startswith(b"#!OPUS_RAW_V1") else "微信语音.silk" if raw!=payload else "微信语音."+ext)
@@ -230,6 +243,8 @@ def ingest(event,origin,text,raw=None,name="",session=None,at=None):
             if not text and has_key and session and auto and ext not in ("silk","amr","opusraw"):
                 state="queued"
         db.execute("INSERT INTO notes VALUES (%s,%s,%s)",(ident,Jsonb(note),note.get("file",{}).get("digest")))
+        if media:
+            state="attachment"
         db.execute("""INSERT INTO voice_items(note_id,event,origin,raw_digest,raw_name,transcript,engine,state,original_at)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(ident,event,origin,digest,name,text,engine,state,at))
         db.execute("UPDATE library SET revision=revision+1")
@@ -243,12 +258,27 @@ def receive(account,session,data):
             continue
         for i,item in enumerate(msg.get("item_list",[])):
             key=msg.get("message_id") or msg.get("seq") or msg.get("client_id")
-            if not key or item.get("type") not in (1,3):
+            if not key or item.get("type") not in (1,2,3,4):
                 continue
             event=hashlib.sha256(f"{account['bot']}:{key}:{i}".encode()).hexdigest()
             with ai.connect() as db:
                 if db.execute("SELECT 1 FROM voice_items WHERE event=%s",(event,)).fetchone():
                     continue
+            if item["type"] in (2,4):
+                image=item["type"]==2
+                obj=item.get("image_item" if image else "file_item") or {}
+                media=dict(obj.get("media") or {})
+                if image and obj.get("aeskey"):
+                    media["aes_key"]=base64.b64encode(bytes.fromhex(obj["aeskey"])).decode()
+                name="" if image else re.split(r"[/\\]",obj.get("file_name") or "")[-1][:200] or "微信文件"
+                try:
+                    raw=download(media)
+                except OverflowError:
+                    ingest(event,"微信文字","附件超过 24 MB，未保存原件，请从本机导入："+(name or "微信图片"),
+                           session=session,at=msg.get("create_time_ms"))
+                    continue
+                ingest(event,"微信图片" if image else "微信文件","",raw,name,session,msg.get("create_time_ms"))
+                continue
             voice=item.get("voice_item") if item["type"]==3 else None
             if voice is not None:
                 raw=download(voice["media"]) if voice.get("media") else None
@@ -304,7 +334,7 @@ def overview():
         result["revision"]=db.execute("SELECT revision FROM library").fetchone()[0]
         result["items"]=c.execute("""SELECT note_id,origin,received,raw_digest,raw_name,transcript,engine,state,error,
             data->>'title' AS title,data->'file' AS file,coalesce((data->>'privacy')::int,1) AS privacy
-            FROM voice_items JOIN notes ON notes.id=note_id WHERE NOT (data->>'trash')::boolean ORDER BY received DESC""").fetchall()
+            FROM voice_items JOIN notes ON notes.id=note_id WHERE state!='attachment' AND NOT (data->>'trash')::boolean ORDER BY received DESC""").fetchall()
         return result
 
 

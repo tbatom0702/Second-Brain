@@ -59,6 +59,7 @@ type Run = {
   currency: string;
 };
 type Detail = {
+  period?: keyof typeof periods;
   prompt: string;
   result: string;
   archived?: string;
@@ -595,7 +596,24 @@ export default function Reviews({
               <div className="reviewGrid">
                 <label>
                   目录
-                  <select name="folder">
+                  <select
+                    name="folder"
+                    defaultValue={
+                      db.routes?.[
+                        record.name.includes("年度")
+                          ? "年度复盘"
+                          : record.name.includes("专项")
+                            ? "专项分析"
+                            : record.period
+                              ? {
+                                  daily: "每日复盘",
+                                  weekly: "每周复盘",
+                                  monthly: "每月复盘",
+                                }[record.period]
+                              : "专项分析"
+                      ] || ""
+                    }
+                  >
                     <option value="">收件箱</option>
                     {db.folders.map((f) => (
                       <option key={f}>{f}</option>

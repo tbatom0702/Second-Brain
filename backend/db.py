@@ -57,6 +57,8 @@ def bootstrap():
             conn.execute("CREATE DATABASE brain")
     with psycopg.connect(**config(True)) as conn:
         conn.execute((ROOT / "backend/schema.sql").read_text(encoding="utf8"))
+        from .catalog import migrate
+        migrate(conn)
 
 
 if __name__ == "__main__":

@@ -198,7 +198,7 @@ def execute(ident, signature=None):
                 return
             db.execute("UPDATE review_tasks SET due=%s WHERE id=%s",
                        (next_time(Task(**spec), now), ident))
-        detail = dict(name=spec["name"], prompt=spec["prompt"], sources=[],
+        detail = dict(name=spec["name"], period=spec["period"], prompt=spec["prompt"], sources=[],
                       trigger="定时" if automatic else "手动", model="不可用")
         state, message = "running", ""
         try:

@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from .db import ROOT, connect
+from .catalog import ROUTES, ordered
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 HOST = "127.0.0.1:4173"
@@ -112,14 +113,20 @@ def inline_image(digest: str):
     return Response(raw, media_type=mime, headers={"Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
+@app.get("/api/library/revision")
+def revision():
+    with connect() as db:
+        return db.execute("SELECT coalesce(max(revision),0) FROM library").fetchone()[0]
+
+
 @app.get("/api/library")
 def library():
     with connect() as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        row = db.execute("SELECT revision,folders FROM library").fetchone()
+        row = db.execute("SELECT revision,folders,routes FROM library").fetchone()
         if not row:
             return None
-        return dict(revision=row[0], folders=row[1],
+        return dict(revision=row[0], folders=row[1],routes=row[2] or {},
                     entries=[x[0] for x in db.execute("SELECT data FROM notes ORDER BY (data->>'at')::bigint DESC,id")],
                     history=[x[0] for x in db.execute("SELECT data FROM versions ORDER BY seq DESC")])
 
@@ -181,7 +188,8 @@ def change(payload: Change):
 
 class Organize(BaseModel):
     revision:int
-    action:Literal["create","move","remove","batch"]
+    action:Literal["create","move","remove","batch","routes","up","down"]
+    routes:dict[str,str]=Field(default_factory=dict)
     path:str=""
     parent:str=""
     name:str=Field(default="",max_length=48)
@@ -193,14 +201,27 @@ class Organize(BaseModel):
 @app.post("/api/organize")
 def organize(p:Organize):
     with connect() as db:
-        rev,folders=db.execute("SELECT revision,folders FROM library FOR UPDATE").fetchone()
+        rev,folders,routes=db.execute("SELECT revision,folders,routes FROM library FOR UPDATE").fetchone()
         if rev!=p.revision:
             raise HTTPException(409,"其他页面已修改资料，请刷新")
         if p.parent and p.parent not in folders:
             raise HTTPException(422,"目标目录不存在")
         path=p.path
         edits={}
-        if p.action=="batch":
+        if p.action=="routes":
+            if set(p.routes)!=set(ROUTES) or any(f and f not in folders for f in p.routes.values()):
+                raise HTTPException(422,"来源或目标目录无效")
+            routes=p.routes
+        elif p.action in ("up","down"):
+            siblings=[f for f in folders if f.rpartition("/")[0]==path.rpartition("/")[0]]
+            if path not in siblings:
+                raise HTTPException(422,"目录不存在")
+            pos=siblings.index(path)+(-1 if p.action=="up" else 1)
+            if not 0<=pos<len(siblings):
+                raise HTTPException(422,"已经到达边界")
+            i,j=folders.index(path),folders.index(siblings[pos])
+            folders[i],folders[j]=folders[j],folders[i]
+        elif p.action=="batch":
             if not p.ids or not (p.relocate or p.tags):
                 raise HTTPException(422,"请选择笔记和操作")
         elif p.action=="remove":
@@ -241,7 +262,10 @@ def organize(p:Organize):
             db.execute("INSERT INTO versions(note_id,data,attachment) SELECT id,data,attachment FROM notes WHERE id=%s",(data["id"],))
             db.execute("UPDATE notes SET data=%s WHERE id=%s",(Jsonb(data),data["id"]))
             db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(data["id"],))
-        db.execute("UPDATE library SET revision=revision+1,folders=%s",(folders,))
+        if routes is not None:
+            routes={k:edits.get(v,v) for k,v in routes.items()}
+        db.execute("UPDATE library SET revision=revision+1,folders=%s,routes=%s",
+                   (ordered(folders),Jsonb(routes) if routes is not None else None))
     return library()
 
 
