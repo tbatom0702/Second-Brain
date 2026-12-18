@@ -135,7 +135,7 @@ export function Assistant({
       </div>
       {selected ? (
         <Cloud
-          key={selected.id + session + ":" + version}
+          key={selected.id + session + ":" + version + ":" + doc?.at}
           model={selected}
           doc={doc}
           entries={entries}

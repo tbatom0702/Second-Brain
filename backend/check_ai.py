@@ -19,12 +19,27 @@ def check_ai(client, connect, n):
         assert key.encode() not in db.execute("SELECT secret FROM ai_models").fetchone()[0]
     query=dict(id=ident,scope="doc",doc=n["id"],question="正文")
     permission=dict(id=n["id"],at=n["at"],allow=True)
+    edit=dict(query,scope="assist",at=n["at"],selection="正文",question="润色")
+    assert post("/preview",**edit).status_code==403
     assert post("/preview",**query).status_code==403
     assert post("/permission",**permission).is_success
+    for task in ["纠错","润色","精简","扩写","解释","全文摘要","标签与分类"]:
+        review=post("/preview",**dict(edit,question=task)).json()
+        expected="新正文" if task in ("全文摘要","标签与分类") else "正文"
+        assert review["messages"][1]["content"]==expected and n["title"] not in str(review)
+    assert post("/preview",**dict(edit,at=0)).status_code==409
+    assert post("/preview",**dict(edit,selection="旧版")).status_code==400
+    assert post("/preview",**dict(edit,context="其他对话")).status_code==409
+    signed=post("/preview",**edit).json()["signature"]
+    assert post("/chat",**dict(edit,question="扩写"),signature=signed).status_code==409
+    assert post("/chat",**dict(edit,selection="正"),signature=signed).status_code==409
+    follow=post("/preview",**query,context="问 上一轮问题").json()
+    assert "上一轮问题" in follow["messages"][1]["content"]
     plan=post("/preview",**query).json()
     assert "新正文" in str(plan) and "旧版" not in str(plan)
     assert post("/chat",**query).status_code==409
     assert post("/permission",**dict(permission,allow=False)).is_success
+    assert post("/chat",**edit,signature=signed).status_code==403
     assert post("/chat",**query,signature=plan["signature"]).status_code==403
     assert post("/permission",**permission).is_success
     private=dict(n,id=str(uuid4()),body="秘密正文",file=None)
@@ -61,6 +76,8 @@ def check_ai(client, connect, n):
             assert post("/test/"+other).json()["cost"] is None
             assert client.delete(prefix+"/models/"+other).is_success
         assert len(set(calls))==3
+        result=post("/chat",**edit,signature=signed)
+        assert json.loads(result.text.splitlines()[-1])["done"]
     assert client.post("/api/library",json=dict(action="save",entries=[n],revision=6)).is_success
     assert not settings()["allowed"]
     assert post("/models",**dict(model,id=ident,enabled=False,key=None)).is_success

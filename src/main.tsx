@@ -10,6 +10,7 @@ import remarkGfm from "remark-gfm";
 import "./editor.css";
 const Writer = lazy(() => import("./Writer"));
 import { Manager } from "./AI";
+import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
 import { Directory, FolderForm, BatchForm, Attributes } from "./Knowledge";
 import { Pin } from "lucide-react";
@@ -723,6 +724,7 @@ function App({ initial }: { initial: Library }) {
                   {doc.body.replace(/\s/g, "").length} 字
                 </div>
                 <Attributes n={doc} />
+                {!doc.trash && <AssistTools key={doc.id} note={doc} />}
                 <Outline
                   body={doc.body}
                   go={(line) => jump({ id: doc.id, line })}

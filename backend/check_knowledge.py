@@ -40,13 +40,20 @@ def check_knowledge(client, note):
         return client.post("/api/ai/permission", json=dict(id=note["id"],at=note["at"],allow=True,model_id=model_id))
     def preview(model_id):
         return client.post("/api/ai/preview", json=dict(id=model_id,scope="doc",doc=note["id"],question="归纳"))
+    def summary(model_id):
+        return client.post("/api/ai/preview", json=dict(id=model_id,scope="assist",doc=note["id"],
+                                                       at=note["at"],question="全文摘要"))
     models=[client.post("/api/ai/models",json=dict(provider="OpenAI",model="local-test-"+str(i),
             key="test-only",enabled=True,currency="CNY")).json()["id"] for i in range(2)]
     assert allow(models[0]).is_success
     assert preview(models[0]).is_success and preview(models[1]).status_code==403
+    assert summary(models[0]).is_success and summary(models[1]).status_code==403
+    assert save(dict(core,body="文"*24001),True).is_success
+    assert allow(models[0]).is_success and summary(models[0]).status_code==400
     for value in [2,3]:
         assert save(dict(core,privacy=value),True).is_success
         assert allow(None).status_code==409
         assert not client.get("/api/ai").json()["allowed"]
         assert preview(models[0]).status_code==403
+        assert summary(models[0]).status_code==403
     print("目录、批量操作、模型隔离和隐私分级校验完成")

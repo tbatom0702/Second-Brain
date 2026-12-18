@@ -33,6 +33,7 @@ import {
   levels,
 } from "./data";
 import { Properties } from "./Knowledge";
+import { AssistTools } from "./AssistTools";
 import { imagePath } from "./DocumentTools";
 import { openDB } from "idb";
 import "./editor.css";
@@ -62,7 +63,9 @@ export default function Writer({ initial, db, commit, finish }: Props) {
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const [note, set] = useState(initial),
     [source, mode] = useState(() =>
-      /^(?:\s*[-*+] \[[ xX]\]|\s*\[.+?\]:|\s*<\/?[a-zA-Z]|---\r?\n\w+:)/m.test(initial.body),
+      /^(?:\s*[-*+] \[[ xX]\]|\s*\[.+?\]:|\s*<\/?[a-zA-Z]|---\r?\n\w+:)/m.test(
+        initial.body,
+      ),
     ),
     [panel, menu] = useState(""),
     [query, filter] = useState("");
@@ -85,7 +88,8 @@ export default function Writer({ initial, db, commit, finish }: Props) {
     live.current = value;
     set(value);
     mark(true);
-    const serial = ++latest.current, key = slot.current;
+    const serial = ++latest.current,
+      key = slot.current;
     report("正在暂存…");
     drafts
       .then((d) => d.put("drafts", value, key))
@@ -189,7 +193,8 @@ export default function Writer({ initial, db, commit, finish }: Props) {
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty]);
   useEffect(() => {
-    if (!dirty || !ready || busy || uploading || panel || pending.current) return;
+    if (!dirty || !ready || busy || uploading || panel || pending.current)
+      return;
     if (
       (note.level ?? 0) >= 4 ||
       (old?.level ?? 0) >= 4 ||
@@ -245,19 +250,21 @@ export default function Writer({ initial, db, commit, finish }: Props) {
       if (latest.current !== serial && key !== n.id) {
         live.current = { ...live.current, file: next.entries[0].file };
         const draft = live.current;
-        void drafts.then(async (d) => {
-          await d.put("drafts", draft, n.id);
-          await d.delete("drafts", key);
-        }).catch(() => report("浏览器暂存失败，请手动保存"));
+        void drafts
+          .then(async (d) => {
+            await d.put("drafts", draft, n.id);
+            await d.delete("drafts", key);
+          })
+          .catch(() => report("浏览器暂存失败，请手动保存"));
       }
       if (latest.current === serial) {
         live.current = next.entries[0];
         set(next.entries[0]);
         mark(false);
         report("已保存至本机");
-        await drafts.then((d) => d.delete("drafts", key)).catch(() =>
-          report("已入库，本机草稿清理失败"),
-        );
+        await drafts
+          .then((d) => d.delete("drafts", key))
+          .catch(() => report("已入库，本机草稿清理失败"));
         if (close && latest.current === serial) finish(next.entries[0]);
       }
     } catch (e) {
@@ -293,6 +300,8 @@ export default function Writer({ initial, db, commit, finish }: Props) {
     }
   }
   if (!editor || !ready) return <p>正在加载编辑器…</p>;
+  const { from, to, empty } = editor.state.selection;
+  const selection = empty ? "" : editor.state.doc.textBetween(from, to, "\n");
   const chain = () => editor.chain().focus();
   const commands = [
     [
@@ -378,6 +387,7 @@ export default function Writer({ initial, db, commit, finish }: Props) {
         if (e.nativeEvent.isComposing) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
           e.preventDefault();
+          if ((e.target as Element).closest(".aiReview")) return;
           void submit(true);
           return;
         }
@@ -525,6 +535,60 @@ export default function Writer({ initial, db, commit, finish }: Props) {
             </div>
           )}
         </div>
+      )}
+      {!source && (
+        <AssistTools
+          note={note}
+          folders={db.folders}
+          blocked={
+            dirty ||
+            busy ||
+            uploading ||
+            !dbRef.current.entries.some((n) => n.id === note.id)
+          }
+          target={selection.trim() ? { text: selection, from, to } : undefined}
+          apply={(target, task, result, attrs) => {
+            if (attrs) {
+              const tags = form.current?.elements.namedItem(
+                "tags",
+              ) as HTMLInputElement;
+              tags.value = attrs.tags!.join("，");
+              modify(attrs);
+              return;
+            }
+            const { state, view } = editor;
+            if (task === "全文摘要") {
+              const inserted = editor.commands.insertContentAt(0, [
+                {
+                  type: "heading",
+                  attrs: { level: 2 },
+                  content: [{ type: "text", text: "摘要" }],
+                },
+                ...result.split(/\n+/).map((text) => ({
+                  type: "paragraph",
+                  content: [{ type: "text", text }],
+                })),
+              ]);
+              if (!inserted) throw Error("无法插入，请复制摘要");
+              return;
+            }
+            const start = state.doc.resolve(target.from),
+              end = state.doc.resolve(target.to);
+            if (
+              !start.sameParent(end) ||
+              state.doc.textBetween(target.from, target.to) !== target.text ||
+              state.doc.resolve(target.from).parent.type.name === "codeBlock"
+            )
+              throw Error("请在同一普通段落内选取文字");
+            view.dispatch(
+              state.tr.insertText(
+                result.replace(/\s*\n+\s*/g, " "),
+                target.from,
+                target.to,
+              ),
+            );
+          }}
+        />
       )}
       <div className="paper">
         {panel && (

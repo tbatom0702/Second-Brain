@@ -1,0 +1,95 @@
+.assistActions,
+.assistBubble,
+.reviewButtons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.assistActions {
+  margin: 4px 0;
+  color: var(--blue);
+}
+.assistActions button,
+.assistBubble button {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.assistActions small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.assistBubble {
+  position: fixed;
+  bottom: clamp(32px, 8vh, 96px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: var(--paper);
+  color: var(--blue);
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #16274425;
+  width: max-content;
+  max-width: 94vw;
+  justify-content: center;
+}
+dialog.aiReview {
+  width: min(600px, 94vw);
+  padding: 22px;
+  border-radius: 14px;
+  line-height: 1.7;
+}
+.aiReview .head {
+  font-size: 17px;
+}
+.aiReview select {
+  max-width: 100%;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.aiReview section {
+  margin: 16px 0;
+  border-left: 3px solid var(--line);
+  padding: 8px 14px;
+  background: var(--rail);
+}
+.aiReview section.proposal {
+  background: var(--tint);
+  border-color: var(--blue);
+}
+.aiReview section > div {
+  white-space: pre-wrap;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.aiReview small,
+.aiReview p {
+  color: var(--muted);
+}
+.aiReview section label {
+  margin: 10px 0;
+}
+.aiReview .reviewButtons {
+  margin-top: 18px;
+  justify-content: flex-end;
+}
+@media (max-width: 500px) {
+  .assistActions small {
+    display: none;
+  }
+  .assistBubble button {
+    padding: 7px;
+  }
+  .aiReview .reviewButtons button {
+    font-size: 13px;
+  }
+}
+.aiReview del {
+  background: #eb52523b;
+}
+.aiReview ins {
+  background: #1cb97838;
+}

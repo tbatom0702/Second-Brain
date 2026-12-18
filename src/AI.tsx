@@ -28,7 +28,7 @@ type Config = {
   usage: Usage[];
 };
 type Ref = { id: string; title: string; line: number; text: string };
-type Plan = {
+export type Plan = {
   messages: { content: string }[];
   signature: string;
   provider: string;
@@ -36,7 +36,25 @@ type Plan = {
   refs: Ref[];
 };
 type Turn = { q: string; a: string; refs: Ref[]; status: string; ok?: boolean };
-async function request(
+export async function* streamAI(payload: unknown, signal: AbortSignal) {
+  const r = await request("/chat", payload, "POST", signal);
+  const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += chunk.value;
+    const lines = buffer.split("\n");
+    buffer = lines.pop()!;
+    for (const line of lines) {
+      const p = JSON.parse(line);
+      if (p.error) throw Error(p.error);
+      yield p;
+    }
+  }
+}
+
+export async function request(
   path: string,
   body?: unknown,
   method = body ? "POST" : "GET",
@@ -471,42 +489,28 @@ export function Cloud({
     lock(true);
     preview(undefined);
     write("");
-    include(false);
+    if (scope !== "doc") include(false);
     function refresh() {
       set([...turns, { ...turn }]);
     }
     refresh();
     try {
-      const r = await request(
-        "/chat",
+      for await (const p of streamAI(
         { ...payload, signature: plan.signature },
-        "POST",
         ctrl.signal,
-      );
-      const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer = "";
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += chunk.value;
-        const lines = buffer.split("\n");
-        buffer = lines.pop()!;
-        for (const line of lines) {
-          const p = JSON.parse(line);
-          if (p.error) throw Error(p.error);
-          if (p.text) {
-            turn.a += p.text;
-            turn.status = "生成中…";
-          }
-          if (p.done) {
-            turn.ok = true;
-            turn.status =
-              (p.input == null
-                ? "用量未知"
-                : "输入 " + p.input + " · 输出 " + p.output) +
-              " · " +
-              (p.cost == null ? "未计价" : p.currency + " " + p.cost);
-          }
+      )) {
+        if (p.text) {
+          turn.a += p.text;
+          turn.status = "生成中…";
+        }
+        if (p.done) {
+          turn.ok = true;
+          turn.status =
+            (p.input == null
+              ? "用量未知"
+              : "输入 " + p.input + " · 输出 " + p.output) +
+            " · " +
+            (p.cost == null ? "未计价" : p.currency + " " + p.cost);
         }
         refresh();
       }
@@ -525,11 +529,22 @@ export function Cloud({
   return (
     <>
       <div className="thread">
-        {!turns.length && (
+        {!turns.length && !plan && !busy && (
           <div className="intro">
             <ShieldCheck />
             <h3>发送前核对资料</h3>
             <p>只有已授权的笔记会进入检索。每次发送前可查看完整内容。</p>
+            {doc && (
+              <button
+                className="accent"
+                onClick={() => {
+                  select("doc");
+                  include(true);
+                }}
+              >
+                围绕本文连续提问
+              </button>
+            )}
             <button className="accent" onClick={manage}>
               管理模型和权限
             </button>
@@ -590,7 +605,8 @@ export function Cloud({
               disabled={busy}
               onChange={(e) => {
                 select(e.target.value);
-                include(false);
+                set([]);
+                include(e.target.value === "doc");
                 say("");
               }}
             >
