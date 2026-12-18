@@ -152,15 +152,16 @@ def prepare(db, row):
     if m["version"] != row["model_version"]:
         raise HTTPException(409, "模型配置已变化，请重新保存任务")
     sources, size, more = [], 0, False
-    notes = db.execute("""SELECT data FROM notes JOIN ai_allowed ON note_id=id
-        WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean
-        AND coalesce((data->>'privacy')::int,1)<2 AND (model_id IS NULL OR model_id=%s)
+    notes = db.execute("""SELECT data FROM notes JOIN ai_access ON note_id=id
+        WHERE (model_id IS NULL OR model_id=%s)
+        AND (NOT %s OR coalesce(data->>'source','') NOT LIKE '复盘记录 %%')
         AND (%s OR id=ANY(%s::uuid[])) ORDER BY (data->>'at')::bigint,id""",
-        (task.model, task.scope == "allowed", task.notes))
+        (task.model, task.scope == "allowed", task.scope == "allowed", task.notes))
     for (note,) in notes:
         if not note["body"].strip():
             continue
         src = {k: note[k] for k in ("id","at","title","body")}
+        src["privacy"]=note.get("privacy",1)
         digest = hashlib.sha256(json.dumps(src, ensure_ascii=False).encode()).hexdigest()
         if task.incremental and row["seen"].get(src["id"]) == digest:
             continue
@@ -319,7 +320,8 @@ def decide(rid: UUID, p: Decision):
         ident, at = uuid4(), int(datetime.now().timestamp()*1000)
         links = "\n".join(f"- [{i}] [来源笔记 {i}](#note-{UUID(s['id'])})" for i,s in enumerate(sources,1))
         note = dict(id=str(ident), title=p.title.strip(), body=p.body.strip()+"\n\n## 复盘来源\n"+links,
-                    at=at, created=at, folder=p.folder, tags=["复盘"], level=p.level, privacy=1,
+                    at=at, created=at, folder=p.folder, tags=["复盘"], level=p.level,
+                    privacy=max([1]+[s.get("privacy",1) for s in sources]),
                     trash=False, pinned=False, star=False, source="复盘记录 "+str(rid))
         db.execute("INSERT INTO notes(id,data) VALUES (%s,%s)",(ident,Jsonb(note)))
         db.execute("UPDATE library SET revision=revision+1")

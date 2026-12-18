@@ -62,12 +62,12 @@ def check_review(client, connect):
         library=client.get("/api/library").json()
         archived=next(n for n in library["entries"] if n["id"]==note)
         assert archived["level"]==4 and "#note-"+public["id"] in archived["body"]
-        assert note not in client.get("/api/ai").json()["allowed"]
+        assert client.get("/api/ai").json()["grants"][note]==mid
         snapshot = client.get(base+"/runs/"+rid).json()
         assert snapshot["started"] and snapshot["archived"]==note
         newer=dict(public,at=public["at"]+1,body="修改后的正文")
         assert client.post("/api/library",json=dict(action="save",revision=library["revision"],entries=[newer])).is_success
-        assert preview()["count"]==0
+        assert preview()["count"]==1
         public.update(newer)
         assert client.get(base+"/runs/"+rid).json()["sources"][0]["body"] != newer["body"]
         assert grant(True).is_success

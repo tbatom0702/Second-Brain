@@ -163,8 +163,9 @@ function Review({
         ? "请选择正文中连续的纯文本，避免跨越格式。"
         : blocked
           ? "请先保存笔记，再使用 AI。"
-          : (note.privacy ?? 1) >= 2
-            ? "P2、P3 资料禁止发送给模型。"
+          : note.privacy === 3 ||
+              (note.privacy === 2 && model?.provider !== "qwen3-8-27b")
+            ? "P2 仅允许手动授权局域网 Qwen，P3 禁止发送。"
             : target.text.length > 6000
               ? "选段过长，请缩短到 6000 字符以内。"
               : "";

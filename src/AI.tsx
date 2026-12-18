@@ -21,6 +21,9 @@ type Usage = Model & {
   cost: number | null;
 };
 type Config = {
+  folders: string[];
+  policies: Record<string, string>;
+  overrides: Record<string, string>;
   providers: Record<string, string>;
   allowed: string[];
   grants: Record<string, string | null>;
@@ -85,6 +88,7 @@ export function Manager({
   changed: () => void;
 }) {
   const [data, set] = useState<Config>(),
+    [folder, chooseFolder] = useState(""),
     [tab, select] = useState("模型配置"),
     [edit, pick] = useState<Model | null>(),
     [provider, choose] = useState(""),
@@ -322,10 +326,54 @@ export function Manager({
         ))}
       {data && tab === "外发权限" && (
         <>
+          <h3>可信模型 · 局域网 Qwen3.8-27B</h3>
+          <small>
+            10.10.60.20:8877 ·{" "}
+            {data.models.some((m) => m.provider === "qwen3-8-27b" && m.enabled)
+              ? "已启用"
+              : "未启用"}
+          </small>
           <p>
-            默认禁止外发。可按篇指定一个模型或全部模型。P2、P3
-            禁止外发。编辑和移动后需重新授权。
+            P0、P1 默认允许局域网 Qwen，云端须逐篇授权。P2 仅可逐篇授权 Qwen，P3
+            始终禁止。手动授权在编辑或移动后失效，单篇禁止持续生效。
           </p>
+          <h3>目录规则</h3>
+          <small>
+            最近一级规则适用于现有和新增资料。禁止模式会暂停单篇授权，解除后恢复。手动模式仅保留单篇授权。
+          </small>
+          <div className="aiRow">
+            <select
+              style={{ minWidth: 0, flex: 1 }}
+              aria-label="权限目录"
+              value={folder}
+              onChange={(e) => chooseFolder(e.target.value)}
+            >
+              <option value="">选择目录</option>
+              {data.folders.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="目录策略"
+              disabled={!folder || busy}
+              value={data.policies[folder] || "inherit"}
+              onChange={(e) =>
+                act(
+                  "/folder",
+                  { folder, mode: e.target.value },
+                  "目录权限已更新",
+                )
+              }
+            >
+              <option value="inherit">继承上级或默认</option>
+              <option value="auto">默认局域网权限</option>
+              <option value="manual">仅逐篇授权</option>
+              <option value="block">禁止模型读取</option>
+            </select>
+          </div>
+          <h3>单篇权限</h3>
           <input
             className="filter"
             placeholder="按标题筛选"
@@ -341,15 +389,26 @@ export function Manager({
                   <small>
                     {" "}
                     · P{n.privacy ?? 1} · {n.folder || "收件箱"}
+                    <br />
+                    当前可读 ·{" "}
+                    {data.allowed.includes(n.id)
+                      ? data.models
+                          .filter(
+                            (m) =>
+                              m.enabled &&
+                              (!data.grants[n.id] ||
+                                data.grants[n.id] === m.id),
+                          )
+                          .map((m) => m.model)
+                          .join("、") || "无"
+                      : "无"}
                   </small>
                 </span>
                 <select
                   aria-label={n.title + " 外发权限"}
-                  disabled={busy || (n.privacy ?? 1) >= 2}
+                  disabled={busy || n.privacy === 3}
                   value={
-                    data.allowed.includes(n.id)
-                      ? data.grants[n.id] || "all"
-                      : "none"
+                    n.privacy === 3 ? "none" : data.overrides[n.id] || "inherit"
                   }
                   onChange={(e) =>
                     act(
@@ -358,7 +417,10 @@ export function Manager({
                         id: n.id,
                         at: n.at,
                         allow: e.target.value !== "none",
-                        model_id: ["all", "none"].includes(e.target.value)
+                        inherit: e.target.value === "inherit",
+                        model_id: ["all", "none", "inherit"].includes(
+                          e.target.value,
+                        )
                           ? null
                           : e.target.value,
                       },
@@ -366,13 +428,21 @@ export function Manager({
                     )
                   }
                 >
+                  <option value="inherit">继承目录规则</option>
                   <option value="none">禁止外发</option>
-                  {data.models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.provider} · {m.model}
-                    </option>
-                  ))}
-                  <option value="all">全部启用的模型</option>
+                  {data.models
+                    .filter(
+                      (m) =>
+                        (n.privacy ?? 1) < 2 || m.provider === "qwen3-8-27b",
+                    )
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.provider} · {m.model}
+                      </option>
+                    ))}
+                  {data.overrides[n.id] === "all" && (
+                    <option value="all">全部启用的模型</option>
+                  )}
                 </select>
               </label>
             ))}
@@ -434,9 +504,7 @@ export function Cloud({
   read: (n: Entry, l: number) => void;
   manage: () => void;
 }) {
-  const [scope, select] = useState(
-      doc && model.provider !== "qwen3-8-27b" ? "doc" : "chat",
-    ),
+  const [scope, select] = useState(doc ? "doc" : "chat"),
     [question, write] = useState(""),
     [turns, set] = useState<Turn[]>([]),
     [plan, preview] = useState<Plan>(),

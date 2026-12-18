@@ -29,7 +29,7 @@ def fingerprint(database):
     with psycopg.connect(**config(True, database)) as db:
         return [db.execute("SELECT count(*),md5(coalesce(string_agg(md5(row_to_json(t)::text),'' ORDER BY md5(row_to_json(t)::text)),'')) FROM " + table + " t").fetchone()
                 for table in ("library", "notes", "versions", "ai_models", "ai_allowed", "ai_usage",
-                              "review_tasks", "review_runs", "voice_config","voice_items","extractions","reading_actions",
+                              "review_tasks", "review_runs", "voice_config","voice_items","extractions","reading_actions","ai_denied","ai_folder_policy",
                               "(SELECT digest,sha256(content) FROM attachments)")]
 
 

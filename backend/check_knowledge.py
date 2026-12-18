@@ -52,7 +52,7 @@ def check_knowledge(client, note):
     assert allow(models[0]).is_success and summary(models[0]).status_code==400
     for value in [2,3]:
         assert save(dict(core,privacy=value),True).is_success
-        assert allow(None).status_code==409
+        assert allow(None).status_code==403
         assert not client.get("/api/ai").json()["allowed"]
         assert preview(models[0]).status_code==403
         assert summary(models[0]).status_code==403

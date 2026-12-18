@@ -47,9 +47,28 @@ def overview():
             count(*) FILTER (WHERE status!='ok') incomplete,
             sum(tokens_in) tokens_in,sum(tokens_out) tokens_out,sum(cost) cost
             FROM ai_usage GROUP BY provider,model,currency ORDER BY provider,model""").fetchall()
-        grants={str(r[0]):str(r[1]) if r[1] else None for r in db.execute("""SELECT note_id,model_id FROM ai_allowed JOIN notes ON note_id=id
-            WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean AND coalesce((data->>'privacy')::int,1)<2""")}
-        return dict(models=models,usage=usage,allowed=list(grants),grants=grants,providers=ENDPOINTS)
+        grants={str(i):str(m) if m else None for i,m in db.execute("SELECT * FROM ai_access")}
+        overrides={str(i):str(m) if m else "all" for i,m in db.execute("SELECT note_id,model_id FROM ai_allowed")}
+        overrides.update({str(i):"none" for i, in db.execute("SELECT note_id FROM ai_denied")})
+        return dict(models=models,usage=usage,allowed=list(grants),grants=grants,providers=ENDPOINTS,
+            overrides=overrides,folders=db.execute("SELECT folders FROM library").fetchone()[0],
+            policies=dict(db.execute("SELECT folder,mode FROM ai_folder_policy").fetchall()))
+
+
+class FolderPolicy(BaseModel):
+    folder:str
+    mode:Literal["inherit","auto","block","manual"]
+
+
+@router.post("/folder")
+def folder_policy(p:FolderPolicy):
+    with connect() as db:
+        if p.folder not in db.execute("SELECT folders FROM library FOR UPDATE").fetchone()[0]:
+            raise HTTPException(409,"目录已变化，请刷新")
+        db.execute("DELETE FROM ai_folder_policy WHERE folder=%s",(p.folder,))
+        if p.mode!="inherit":
+            db.execute("INSERT INTO ai_folder_policy VALUES (%s,%s)",(p.folder,p.mode))
+        return {"ok":True}
 
 
 @router.post("/models")
@@ -58,7 +77,9 @@ def configure(m:Model):
         raise HTTPException(400,"不支持的供应商")
     with connect() as db:
         db.execute("LOCK TABLE ai_models IN SHARE ROW EXCLUSIVE MODE")
-        existing=db.execute("SELECT provider,secret FROM ai_models WHERE id=%s",(m.id,)).fetchone()
+        existing=db.execute("SELECT provider,secret,model FROM ai_models WHERE id=%s",(m.id,)).fetchone()
+        if existing and (existing[0],existing[2])!=(m.provider,m.model):
+            raise HTTPException(409,"请新建模型，禁止将已有授权转给其他模型")
         if m.id and not existing:
             raise HTTPException(404,"配置已删除")
         if db.execute("SELECT 1 FROM ai_models WHERE provider=%s AND model=%s AND id IS DISTINCT FROM %s",
@@ -94,6 +115,7 @@ def remove(ident:UUID):
 
 
 class Approval(BaseModel):
+    inherit:bool=False
     id: UUID
     at:int
     allow:bool
@@ -106,11 +128,18 @@ def permission(p:Approval):
         db.execute("SELECT revision FROM library FOR UPDATE")
         if p.model_id and not db.execute("SELECT 1 FROM ai_models WHERE id=%s FOR KEY SHARE",(p.model_id,)).fetchone():
             raise HTTPException(409,"模型不存在，请重新打开设置")
+        if not db.execute("""SELECT 1 FROM notes WHERE id=%s AND (data->>'at')::bigint=%s
+                AND NOT (data->>'trash')::boolean""",(p.id,p.at)).fetchone():
+            raise HTTPException(409,"文档已变化，请刷新")
         db.execute("DELETE FROM ai_allowed WHERE note_id=%s",(p.id,))
-        if p.allow and not db.execute("""INSERT INTO ai_allowed(note_id,approved_at,model_id) SELECT id,%s,%s FROM notes
-           WHERE id=%s AND (data->>'at')::bigint=%s AND NOT (data->>'trash')::boolean AND coalesce((data->>'privacy')::int,1)<2""",
-           (p.at,p.model_id,p.id,p.at)).rowcount:
-            raise HTTPException(409,"仅允许授权未删除的 P0、P1 文档，请核对版本")
+        db.execute("DELETE FROM ai_denied WHERE note_id=%s",(p.id,))
+        if not p.inherit:
+            if not p.allow:
+                db.execute("INSERT INTO ai_denied VALUES (%s)",(p.id,))
+            else:
+                db.execute("INSERT INTO ai_allowed(note_id,approved_at,model_id) VALUES (%s,%s,%s)",(p.id,p.at,p.model_id))
+                if not db.execute("SELECT 1 FROM ai_access WHERE note_id=%s",(p.id,)).fetchone():
+                    raise HTTPException(403,"请检查目录权限。P2 仅可手动授权已启用的局域网 Qwen，P3 禁止发送")
     return {"ok":True}
 
 
@@ -165,9 +194,8 @@ def retrieve(q):
     if q.scope=="chat":
         return []
     with connect() as db:
-        notes=db.execute("""SELECT data FROM notes JOIN ai_allowed ON note_id=id
-            WHERE approved_at=(data->>'at')::bigint AND NOT (data->>'trash')::boolean AND coalesce((data->>'privacy')::int,1)<2
-            AND (model_id IS NULL OR model_id=%s) AND (%s::uuid IS NULL OR id=%s) ORDER BY id""",
+        notes=db.execute("""SELECT data FROM notes JOIN ai_access ON note_id=id
+            WHERE (model_id IS NULL OR model_id=%s) AND (%s::uuid IS NULL OR id=%s) ORDER BY id""",
             (q.id,q.doc,q.doc) if q.scope in ("doc","assist") else (q.id,None,None))
         if q.scope in ("doc","assist") and not q.doc:
             raise HTTPException(400,"请选择文档")
@@ -189,8 +217,8 @@ def retrieve(q):
                     if score or q.scope=="doc":
                         hits.append(dict(id=n["id"],title=n["title"],text=part,line=start+1+text[:offset].count("\n"),score=score))
         if not hits:
-            if q.scope=="assist":
-                raise HTTPException(403,"请在 AI 管理中心的外发权限中为当前笔记授权所选模型。P2、P3 禁止发送。")
+            if q.scope in ("assist","doc"):
+                raise HTTPException(403,"当前文档没有可用正文或所选模型无权读取。请检查解析结果、目录规则与外发权限。")
             raise HTTPException(403,"没有匹配的已授权正文。请检查文档权限或换用原文关键词。")
         return sorted(hits,key=lambda x:-x["score"])[:8]
 

@@ -73,9 +73,44 @@ def check_parsing(client,connect):
     assert not any(r["id"]==manual["id"] for r in client.get("/api/reviews").json()["reminders"])
     assert client.get(base+"/"+image["id"]+"/actions").json()["items"]==[]
     assert client.post(path,json={**saved,"revision":2,"digest":image["file"]["digest"]}).status_code==409
+    assert client.post("/api/ai/permission",json=dict(id=image["id"],at=rows[image["id"]]["at"],allow=False)).is_success
     assert client.post(base+"/"+image["id"]+"/describe",json=dict(digest=image["file"]["digest"],confirmed=True)).status_code==403
     assert client.post(base+"/queue",json={"ids":[n["id"]]}).json()["count"]==1
     assert client.post(base+"/queue",json={"ids":[n["id"]]}).json()["count"]==0
     assert parsing.process()
     assert any(i["id"]==n["id"] and i["state"]=="done" for i in client.get(base).json())
+    check_access(client,rows[manual["id"]])
     print("Office、扫描 PDF、中文 OCR、补解析、已有正文保护及图片授权校验完成")
+
+
+def check_access(client,n):
+    models=client.get("/api/ai").json()["models"]
+    lan=next(m["id"] for m in models if m["provider"]=="qwen3-8-27b")
+    cloud=next(m["id"] for m in models if m["provider"]=="OpenAI" and m["enabled"])
+    def preview(mid):
+        return client.post("/api/ai/preview",json=dict(id=mid,scope="doc",doc=n["id"],question="总结")).status_code
+    def grant(mid):
+        return client.post("/api/ai/permission",json=dict(id=n["id"],at=n["at"],allow=True,model_id=mid)).status_code
+    def save(level):
+        data=client.get("/api/library").json()
+        n.update(privacy=level,folder=folder,at=n["at"]+1)
+        assert client.post("/api/library",json=dict(action="save",revision=data["revision"],entries=[n])).is_success
+    folder=next(x for x in client.get("/api/library").json()["folders"] if "/" in x)
+    def policy(mode):
+        assert client.post("/api/ai/folder",json=dict(folder=folder.split("/")[0],mode=mode)).is_success
+    for level in (0,1):
+        save(level)
+        assert preview(lan)==200 and preview(cloud)==403
+    policy("manual")
+    assert preview(lan)==403 and grant(cloud)==200 and preview(cloud)==200
+    policy("block")
+    assert preview(cloud)==403 and grant(lan)==403
+    policy("inherit")
+    save(2)
+    assert preview(lan)==403 and grant(cloud)==403 and grant(None)==403
+    assert grant(lan)==200 and preview(lan)==200 and preview(cloud)==403
+    save(2)
+    assert preview(lan)==403
+    save(3)
+    assert grant(lan)==403 and grant(cloud)==403
+    print("目录继承、云端隔离、P0 至 P3 及版本失效校验完成")

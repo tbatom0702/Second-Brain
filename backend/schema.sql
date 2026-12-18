@@ -80,3 +80,26 @@ CREATE TABLE IF NOT EXISTS reading_actions (
  revision bigint NOT NULL, items jsonb NOT NULL, PRIMARY KEY(note_id,digest)
 );
 GRANT SELECT,INSERT,UPDATE ON reading_actions TO brain_web;
+CREATE TABLE IF NOT EXISTS ai_folder_policy (
+ folder text PRIMARY KEY, mode text NOT NULL CHECK(mode IN ('block','manual','auto'))
+);
+CREATE TABLE IF NOT EXISTS ai_denied (note_id uuid PRIMARY KEY REFERENCES notes(id));
+GRANT SELECT,INSERT,UPDATE,DELETE ON ai_folder_policy,ai_denied TO brain_web;
+-- 最近一级目录规则优先。显式禁用跨版本保留，允许仅对当前版本有效。
+CREATE OR REPLACE VIEW ai_access AS
+ SELECT n.id AS note_id, CASE WHEN g.note_id IS NOT NULL THEN g.model_id ELSE lan.id END AS model_id
+ FROM notes n
+ LEFT JOIN ai_allowed g ON g.note_id=n.id AND g.approved_at=(n.data->>'at')::bigint
+ LEFT JOIN ai_models lan ON lan.provider='qwen3-8-27b' AND lan.model='Qwen3.8-27B' AND lan.enabled
+ LEFT JOIN LATERAL (SELECT mode FROM ai_folder_policy
+   WHERE n.data->>'folder'=folder OR starts_with(n.data->>'folder',folder||'/')
+   ORDER BY length(folder) DESC LIMIT 1) f ON true
+ WHERE NOT (n.data->>'trash')::boolean
+ AND NOT EXISTS (SELECT 1 FROM ai_denied d WHERE d.note_id=n.id)
+ AND coalesce(f.mode,'auto')<>'block'
+ AND CASE coalesce((n.data->>'privacy')::int,1)
+ WHEN 3 THEN false
+ WHEN 2 THEN g.model_id=lan.id
+ ELSE coalesce((n.data->>'privacy')::int,1) IN (0,1) AND
+ (g.note_id IS NOT NULL OR (coalesce(f.mode,'auto')='auto' AND lan.id IS NOT NULL)) END;
+GRANT SELECT ON ai_access TO brain_web;

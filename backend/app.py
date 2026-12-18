@@ -244,6 +244,11 @@ def organize(p:Organize):
                     raise HTTPException(422,"不能将目录移到自身及下级")
                 edits={f:dest+f[len(path):] for f in folders if f==path or f.startswith(path+"/")}
                 folders=[edits.get(f,f) for f in folders]
+        for src,dst in edits.items():
+            if dst:
+                db.execute("UPDATE ai_folder_policy SET folder=%s WHERE folder=%s",(dst,src))
+            else:
+                db.execute("DELETE FROM ai_folder_policy WHERE folder=%s",(src,))
         # 只处理受影响的记录，回收站中的文档也跟随目录迁移
         if p.action=="batch":
             rows=db.execute("SELECT data FROM notes WHERE id=ANY(%s::uuid[])",(p.ids,)).fetchall()

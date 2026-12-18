@@ -444,7 +444,8 @@ export function Properties({ item }: { item: Entry }) {
         </label>
       </div>
       <small>
-        P2、P3 文档禁止模型检索。保存会撤销已有外发授权。L4、L5 需要本人确认。
+        P0、P1 默认允许局域网 Qwen，P2 需逐篇授权 Qwen，P3
+        禁止。保存后重新应用目录规则。L4、L5 需要本人确认。
       </small>
     </details>
   );

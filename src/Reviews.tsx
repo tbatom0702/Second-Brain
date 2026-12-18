@@ -151,7 +151,7 @@ function Editor({
     (n) =>
       !n.trash &&
       n.body.trim() &&
-      (n.privacy ?? 1) < 2 &&
+      (s.scope !== "allowed" || !n.source?.startsWith("复盘记录 ")) &&
       config.allowed.includes(n.id) &&
       (!config.grants[n.id] || config.grants[n.id] === s.model),
   );
@@ -291,8 +291,9 @@ function Editor({
         </div>
       )}
       <small>
-        当前模型有 {eligible.length} 篇可用正文。P2、P3
-        和附件不参与。修改笔记后需重新授权。
+        当前模型有 {eligible.length}{" "}
+        篇可用正文。全部已授权范围会跳过复盘归档，避免重复提炼。P2
+        仅限手动授权的局域网 Qwen。
       </small>
       <label>
         <input

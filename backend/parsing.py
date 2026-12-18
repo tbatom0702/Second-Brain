@@ -197,13 +197,13 @@ def describe(ident:UUID,p:Vision):
     with ai.connect() as db:
         row=db.execute("""SELECT m.id,a.content,n.data FROM notes n
             JOIN attachments a ON a.digest=n.attachment
-            JOIN ai_allowed g ON g.note_id=n.id AND g.approved_at=(n.data->>'at')::bigint
+            JOIN ai_access g ON g.note_id=n.id
             JOIN ai_models m ON (g.model_id IS NULL OR g.model_id=m.id)
             WHERE n.id=%s AND n.attachment=%s AND m.provider=%s AND m.enabled
-            AND NOT (n.data->>'trash')::boolean AND coalesce((n.data->>'privacy')::int,1)<2""",
+            """,
             (ident,p.digest,ai.LAN_PROVIDER)).fetchone()
     if not row or kind(row[2])!="image":
-        raise HTTPException(403,"请先在 AI 管理中心为该图片授权局域网 Qwen。P2、P3 禁止发送。")
+        raise HTTPException(403,"请检查目录与图片权限。P2 需手动授权局域网 Qwen，P3 禁止发送。")
     from PIL import Image, ImageOps
     try:
         with Image.open(io.BytesIO(row[1])) as image:
