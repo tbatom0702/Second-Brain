@@ -134,10 +134,10 @@ function Review({
   const ctrl = useRef<AbortController | null>(null);
   const [config, update] =
     useState<Awaited<ReturnType<typeof configuration>>>();
-  const [choice, choose] = useState(localStorage.getItem("aiModel"));
+  const [choice, choose] = useState<string | null>(null);
   const models = config?.models.filter((m) => m.enabled) || [];
   const model = models.find((m) =>
-    choice !== null ? m.id === choice : m.id === config?.active,
+    choice !== null ? m.id === choice : m.id === config?.routes.assist.target,
   );
   const [plan, preview] = useState<Plan>();
   const [busy, lock] = useState(false),
@@ -170,8 +170,10 @@ function Review({
               ? "选段过长，请缩短到 6000 字符以内。"
               : "";
   const authorized =
-    config?.allowed.includes(note.id) &&
-    (!config.grants[note.id] || config.grants[note.id] === model?.id);
+    (config?.allowed.includes(note.id) &&
+      (!config.grants[note.id] || config.grants[note.id] === model?.id)) ||
+    (config?.routes.assist.target === model?.id &&
+      config?.routes.assist.notes.includes(note.id));
   const payload = {
     scope: "assist",
     id: model?.id,

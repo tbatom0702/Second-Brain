@@ -279,6 +279,8 @@ def organize(p:Organize):
 
 from .ai import router
 app.include_router(router)
+from .routing import router as routing_router
+app.include_router(routing_router)
 from .review import router as review_router
 app.include_router(review_router)
 from .voice import router as voice_router

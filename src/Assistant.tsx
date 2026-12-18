@@ -43,7 +43,7 @@ export function Assistant({
   const [session, clear] = useState(0);
   const models = config?.models.filter((m) => m.enabled) || [];
   const selected = models.find((m) =>
-    choice === null ? m.id === config?.active : m.id === choice,
+    choice === null ? m.id === config?.routes.chat.target : m.id === choice,
   );
   useEffect(() => {
     let active = true;
@@ -116,12 +116,22 @@ export function Assistant({
       <div className="picker">
         <select
           aria-label="切换模型"
-          value={selected?.id || ""}
+          value={choice === null ? "follow" : selected?.id || ""}
           onChange={(e) => {
+            if (e.target.value === "follow") {
+              localStorage.removeItem("aiModel");
+              select(null);
+              return;
+            }
             select(e.target.value);
             localStorage.setItem("aiModel", e.target.value);
           }}
         >
+          <option value="follow">
+            跟随路由 ·{" "}
+            {models.find((m) => m.id === config?.routes.chat.target)?.model ||
+              "暂停"}
+          </option>
           <option value="">本地原文检索</option>
           {models.map((m) => (
             <option value={m.id} key={m.id}>

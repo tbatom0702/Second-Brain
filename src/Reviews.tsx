@@ -127,7 +127,8 @@ function Editor({
   const [s, set] = useState<Spec>(
     task?.spec ?? {
       name: source ? ("深度分析 · " + source.title).slice(0, 80) : "每周复盘",
-      model: options.find((m) => m.id === config.active)?.id || "",
+      model:
+        options.find((m) => m.id === config.routes.review.target)?.id || "",
       period: "weekly",
       day: 7,
       clock: "20:00",
@@ -136,11 +137,7 @@ function Editor({
       automatic: false,
       scope: "selected",
       notes:
-        source &&
-        config.allowed.includes(source.id) &&
-        (!config.grants[source.id] ||
-          config.grants[source.id] ===
-            options.find((m) => m.id === config.active)?.id)
+        source && config.routes.review.notes.includes(source.id)
           ? [source.id]
           : [],
     },
@@ -152,8 +149,10 @@ function Editor({
       !n.trash &&
       n.body.trim() &&
       (s.scope !== "allowed" || !n.source?.startsWith("复盘记录 ")) &&
-      config.allowed.includes(n.id) &&
-      (!config.grants[n.id] || config.grants[n.id] === s.model),
+      ((config.allowed.includes(n.id) &&
+        (!config.grants[n.id] || config.grants[n.id] === s.model)) ||
+        (config.routes.review.target === s.model &&
+          config.routes.review.notes.includes(n.id))),
   );
   const model = options.find((m) => m.id === s.model);
   function submit() {

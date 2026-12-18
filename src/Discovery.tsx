@@ -20,6 +20,7 @@ type Edge = { a: string; b: string; kind: string; label: string };
 type Graph = { model?: string | null; nodes: Node[]; edges: Edge[] };
 type Source = { id: string; line: number; title: string; text: string };
 type Plan = {
+  zone: string;
   model: string;
   sources: Source[];
   total: number;
@@ -184,7 +185,7 @@ export default function Discovery({
               " · " +
               nodes.filter((n) => n.readable).length +
               " 篇可检索"
-            : "未启用默认局域网模型，仍可浏览本机图谱。"}
+            : "未启用语义检索模型，仍可浏览本机图谱。"}
         </small>
       )}
       {error && <p role="alert">{error}</p>}
@@ -392,7 +393,7 @@ export default function Discovery({
           {plan ? (
             <>
               <p>
-                局域网 {plan.model} ·{" "}
+                {plan.zone} · {plan.model} ·{" "}
                 {new Set(plan.sources.map((s) => s.id)).size} / {plan.total} 篇
                 · {plan.sources.length} 个片段
               </p>
@@ -456,7 +457,7 @@ export default function Discovery({
             <div className="discoverHint">
               <ScanText />
               <p>
-                按含义检索，不必记住原文措辞。先在本机预览，再交给默认局域网模型
+                按含义检索，不必记住原文措辞。先在本机预览，再交给语义检索模型
                 判断相关性。
               </p>
               <small>

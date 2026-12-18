@@ -56,6 +56,15 @@ CREATE OR REPLACE VIEW ai_default AS
  SELECT m.id FROM ai_gateway d JOIN ai_models m ON m.id=d.active
  WHERE m.enabled AND m.provider IN ('qwen3-8-27b','局域网兼容接口');
 GRANT SELECT ON ai_default TO brain_web;
+CREATE TABLE IF NOT EXISTS ai_zone_policy (
+ zone text PRIMARY KEY CHECK (zone IN ('本机','局域网')), inherit boolean NOT NULL DEFAULT true
+);
+INSERT INTO ai_zone_policy(zone) VALUES ('本机'),('局域网') ON CONFLICT DO NOTHING;
+GRANT SELECT,UPDATE ON ai_zone_policy TO brain_web;
+CREATE OR REPLACE VIEW ai_zones AS
+ SELECT id,CASE WHEN provider='局域网兼容接口' AND endpoint ~ '^https?://127[.]0[.]0[.]1:' THEN '本机'
+ WHEN provider IN ('局域网兼容接口','qwen3-8-27b') THEN '局域网' ELSE '云端' END AS zone
+ FROM ai_models;
 CREATE TABLE IF NOT EXISTS review_tasks (
  id uuid PRIMARY KEY, spec jsonb NOT NULL, model_version uuid NOT NULL,
  version uuid NOT NULL, due timestamptz, seen jsonb NOT NULL DEFAULT '{}',
@@ -109,6 +118,8 @@ CREATE OR REPLACE VIEW ai_access AS
  FROM notes n
  LEFT JOIN ai_allowed g ON g.note_id=n.id AND g.approved_at=(n.data->>'at')::bigint
  LEFT JOIN ai_default lan ON true
+ LEFT JOIN ai_zones z ON z.id=lan.id
+ LEFT JOIN ai_zone_policy p ON p.zone=z.zone
  LEFT JOIN LATERAL (SELECT mode FROM ai_folder_policy
    WHERE n.data->>'folder'=folder OR starts_with(n.data->>'folder',folder||'/')
    ORDER BY length(folder) DESC LIMIT 1) f ON true
@@ -119,8 +130,40 @@ CREATE OR REPLACE VIEW ai_access AS
  WHEN 3 THEN false
  WHEN 2 THEN g.model_id=lan.id
  ELSE coalesce((n.data->>'privacy')::int,1) IN (0,1) AND
- (g.note_id IS NOT NULL OR (coalesce(f.mode,'auto')='auto' AND lan.id IS NOT NULL)) END;
+ (g.note_id IS NOT NULL OR (coalesce(f.mode,'auto')='auto' AND lan.id IS NOT NULL AND p.inherit)) END;
 GRANT SELECT ON ai_access TO brain_web;
+CREATE TABLE IF NOT EXISTS ai_routes (
+ task text PRIMARY KEY, main uuid NOT NULL REFERENCES ai_models(id),
+ main_version uuid NOT NULL, standby uuid REFERENCES ai_models(id), standby_version uuid,
+ CHECK (main IS DISTINCT FROM standby)
+);
+GRANT SELECT,INSERT,UPDATE,DELETE ON ai_routes TO brain_web;
+ALTER TABLE ai_usage ADD COLUMN IF NOT EXISTS model_id uuid;
+CREATE INDEX IF NOT EXISTS usage_latest ON ai_usage(model_id,created DESC);
+-- 固定路由失效时暂停，不能自动回到默认模型。
+CREATE OR REPLACE VIEW ai_targets AS
+ SELECT t.task,m.id,z.zone FROM
+ (VALUES ('chat'),('assist'),('review'),('sorting'),('vision'),('discovery')) AS t(task)
+ LEFT JOIN ai_routes r ON r.task=t.task LEFT JOIN ai_default d ON true
+ JOIN ai_models m ON m.id=coalesce(r.main,d.id) AND m.enabled
+ AND (r.main IS NULL OR (m.version=r.main_version AND m.tested=m.version))
+ AND (t.task<>'vision' OR m.vision)
+ JOIN ai_zones z ON z.id=m.id;
+CREATE OR REPLACE VIEW ai_route_scope AS
+ SELECT n.id AS note_id,g.model_id AS explicit_id,g.note_id IS NOT NULL AS granted,
+ coalesce((n.data->>'privacy')::int,1) AS privacy,coalesce(f.mode,'auto') AS mode
+ FROM notes n
+ LEFT JOIN ai_allowed g ON g.note_id=n.id AND g.approved_at=(n.data->>'at')::bigint
+ LEFT JOIN LATERAL (SELECT mode FROM ai_folder_policy WHERE n.data->>'folder'=folder
+   OR starts_with(n.data->>'folder',folder||'/') ORDER BY length(folder) DESC LIMIT 1) f ON true
+ WHERE NOT (n.data->>'trash')::boolean AND coalesce(f.mode,'auto')<>'block'
+ AND NOT EXISTS (SELECT 1 FROM ai_denied d WHERE d.note_id=n.id);
+CREATE OR REPLACE VIEW ai_task_grants AS
+ SELECT t.task,t.id AS model_id,s.note_id FROM ai_targets t CROSS JOIN ai_route_scope s
+ WHERE (s.privacy IN (0,1) AND ((s.granted AND (s.explicit_id=t.id OR s.explicit_id IS NULL))
+   OR (NOT s.granted AND s.mode='auto' AND t.zone IN (SELECT zone FROM ai_zone_policy WHERE inherit))))
+ OR (s.privacy=2 AND s.explicit_id=t.id AND t.zone<>'云端' AND t.id IN (SELECT id FROM ai_default));
+GRANT SELECT ON ai_zones,ai_route_scope,ai_targets,ai_task_grants TO brain_web;
 CREATE TABLE IF NOT EXISTS sorting_config (
  id int PRIMARY KEY CHECK (id=1), enabled boolean NOT NULL, since bigint NOT NULL
 );

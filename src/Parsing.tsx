@@ -162,14 +162,14 @@ export default function Parsing({
                 className="accent"
                 onClick={() =>
                   act(async () => {
-                    const m = await defaultModel();
+                    const m = await defaultModel("vision");
                     if (!m.vision)
-                      throw Error(
-                        "当前默认模型未启用图片理解，不会切换到其他模型",
-                      );
+                      throw Error("图片路由未启用图片理解，不会切换到其他模型");
                     if (
                       !confirm(
                         "把此图的缩放副本发送至 " +
+                          m.zone +
+                          " · " +
                           m.model +
                           " 生成描述？不会自动写入笔记。",
                       )
@@ -186,7 +186,7 @@ export default function Parsing({
                   })
                 }
               >
-                默认局域网模型 看图
+                AI 看图
               </button>
               {caption && (
                 <>

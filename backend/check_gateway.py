@@ -47,10 +47,45 @@ def check_gateway(client, connect):
         query=dict(id=ident,doc=preview["sources"][0]["id"],question="概括",scope="doc")
         signed=post("preview",**query).json()["signature"]
         assert '"text": "OK"' in post("chat",signature=signed,**query).text
+        with connect() as db:
+            db.execute("UPDATE ai_models SET tested=version WHERE enabled")
+        cloud=next(m["id"] for m in config()["models"] if m["provider"]=="OpenAI" and m["enabled"])
+        local=post("models",endpoint="http://127.0.0.1:8101/v1",**dict(spec,model="local-unit")).json()["id"]
+        with connect() as db:
+            db.execute("UPDATE ai_models SET tested=version WHERE id=%s",(local,))
+        route=dict(task="discovery",main=current,standby=ident)
+        for cross in (cloud,local):
+            assert post("routes/preview",**dict(route,standby=cross)).status_code==403
+        assert post("routes/preview",task="vision",main=ident).status_code==422
+        def apply(data):
+            plan=post("routes/preview",**data).json()
+            return post("routes/apply",signature=plan["signature"],**data)
+        plan=post("routes/preview",**route).json()
+        assert graph()["model"]==spec["model"] and plan["changes"][0]["after"]==current
+        assert post("routes/apply",**route).status_code==409
+        assert apply(route).is_success
+        assert graph()["model"]=="Qwen3.8-27B"
+        before=config()["routes"]["discovery"]["notes"]
+        assert apply(dict(task="局域网",inherit=False)).is_success
+        assert len(config()["routes"]["discovery"]["notes"])<len(before)
+        assert apply(dict(task="局域网",inherit=True)).is_success
+        assert config()["routes"]["discovery"]["notes"]==before
+        assert post("routes/preview",task="云端",inherit=True).status_code==422
+        assert client.post("/api/discovery/search",json=dict(q,signature=preview["signature"])).status_code==409
+        assert apply(dict(task="sorting",main=cloud)).is_success
+        assert not config()["routes"]["sorting"]["notes"]
+        assert apply(dict(task="sorting")).is_success
+        assert apply(dict(task="discovery",main=ident,standby=current)).is_success
         with patch("backend.gateway.httpx.stream",side_effect=OSError("模拟离线")) as interrupted:
             assert post("test/"+ident).status_code==502
             assert interrupted.call_count==1 and switch(model).status_code==409
             assert config()["active"]==ident
+            overview=config()
+            assert not overview["routes"]["discovery"]["target"]
+            assert next(m for m in overview["models"] if m["id"]==ident)["health"]=="failed"
+            assert apply(dict(task="discovery",main=current)).is_success
+            assert graph()["model"]=="Qwen3.8-27B"
+            assert apply(dict(task="discovery")).is_success
         assert post("models",id=ident,endpoint=endpoint,**dict(spec,enabled=False)).is_success
         assert not graph()["model"] and graph()["nodes"]
         assert client.post("/api/discovery/preview",json=q).status_code==403

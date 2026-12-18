@@ -18,9 +18,11 @@ ENDPOINTS = {
 
 COMPAT = "局域网兼容接口"
 LOCAL = (LAN_PROVIDER,COMPAT)
-ACCESS = """JOIN ai_access g ON n.id=g.note_id
- JOIN ai_default d ON (g.model_id IS NULL OR d.id=g.model_id)
- JOIN ai_models m ON m.id=d.id"""
+def access(task):
+    if task not in ("sorting","vision","discovery"):
+        raise ValueError("未知任务")
+    return f"""JOIN ai_task_grants g ON n.id=g.note_id AND g.task='{task}'
+               JOIN ai_models m ON m.id=g.model_id"""
 NETWORKS = tuple(IPv4Network(net) for net in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
 
 
@@ -30,7 +32,8 @@ def normalize(url):
         scheme,host,port=match.groups()
         try:
             ip=IPv4Address(host)
-            if any(ip in net for net in NETWORKS) and 1<=int(port)<=65535:
+            local=host=="127.0.0.1" and int(port) not in (4173,55432)
+            if (local or any(ip in net for net in NETWORKS)) and 1<=int(port)<=65535:
                 return f"{scheme}://{ip}:{int(port)}/v1"
         except ValueError:
             pass
@@ -67,8 +70,8 @@ def generate(connect,m,messages,kind):
     ident=uuid4()
     provider=m["provider"]
     with connect() as db:
-        db.execute("""INSERT INTO ai_usage(id,provider,model,currency,kind,status)
-                    VALUES (%s,%s,%s,%s,%s,'pending')""",(ident,provider,m["model"],m["currency"],kind))
+        db.execute("""INSERT INTO ai_usage(id,provider,model,currency,kind,status,model_id)
+                    VALUES (%s,%s,%s,%s,%s,'pending',%s)""",(ident,provider,m["model"],m["currency"],kind,m["id"]))
     status="interrupted"
     incoming=outgoing=cost=None
     error="响应中断，请检查模型及网络"

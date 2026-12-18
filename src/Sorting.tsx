@@ -132,10 +132,12 @@ export default function Sorting({
   function generate() {
     if (!note) return;
     void act(async () => {
-      const m = await defaultModel();
+      const m = await defaultModel("sorting");
       if (
         !confirm(
           "将本篇标题、正文及系统候选目录发送给 " +
+            m.zone +
+            " · " +
             m.model +
             " 生成分类建议。重新生成会替换旧建议，是否继续？",
         )
@@ -179,7 +181,7 @@ export default function Sorting({
               </button>
             </p>
           ) : job?.state === "running" ? (
-            <p>默认局域网模型 正在分析，可关闭窗口后再查看。</p>
+            <p>分类模型正在分析，可关闭窗口后再查看。</p>
           ) : detail ? (
             <form
               key={detail.token}
@@ -338,7 +340,7 @@ export default function Sorting({
                   生成分类建议
                 </button>
                 <p>
-                  仅使用默认局域网模型，最多 24,000 字符。P2 需逐篇授权，P3
+                  按分类路由选择模型，最多 24,000 字符。P2 需逐篇授权，P3
                   禁止发送。
                 </p>
               </>
@@ -352,7 +354,7 @@ export default function Sorting({
             <div>
               <strong>{pending} 篇待审核</strong>
               <p>
-                新入库的 P0、P1 原始资料有正文后，由已授权的默认局域网模型
+                新入库的 P0、P1 原始资料有正文后，由已授权的本机或局域网分类模型
                 生成建议。确认后新建卡片并回链原文。
               </p>
               <label>

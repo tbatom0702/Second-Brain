@@ -14,7 +14,8 @@ from .catalog import FOLDERS
 router = APIRouter(prefix="/api/sorting")
 # 目录、标签、隐私变化均使审核快照失效，收藏和置顶不影响。
 STAMP = "md5((n.data-'star'-'pinned')::text)"
-from .gateway import ACCESS
+from .gateway import access
+ACCESS = access("sorting")
 
 
 class Card(BaseModel):
@@ -80,13 +81,13 @@ def classify(ident, automatic=False, expected=None):
         folders=db.execute("SELECT folders FROM library FOR UPDATE").fetchone()[0]
         row=db.execute(f"SELECT n.data,{STAMP},m.id,m.version FROM notes n {ACCESS} WHERE n.id=%s",(ident,)).fetchone()
         if not row:
-            raise HTTPException(403,"请检查默认局域网模型是否启用以及当前文档读取权限")
+            raise HTTPException(403,"请检查分类模型是否启用以及当前文档读取权限")
         note,stamp,mid,version=row
         if expected and expected!=version:
             raise HTTPException(409,"默认模型已变化，请重新确认")
         if not note["body"].strip() or len(note["body"])>24000:
             raise HTTPException(422,"需提供 1 至 24000 字符的正文，长文请拆分")
-        if automatic and (note.get("privacy",1)>1 or not db.execute(
+        if automatic and (not db.execute("SELECT 1 FROM ai_zones WHERE id=%s AND zone<>'云端'",(mid,)).fetchone() or note.get("privacy",1)>1 or not db.execute(
                 "SELECT enabled FROM sorting_config").fetchone()[0]):
             return
         old=db.execute("SELECT state FROM sorting WHERE note_id=%s",(ident,)).fetchone()
@@ -191,7 +192,7 @@ def archive(ident:UUID,p:Decision):
                   tags=list(dict.fromkeys(p.tags)),folder=p.folder,at=now,created=now,source="智能归档 "+str(ident),
                   trash=False,star=False,pinned=False)
         db.execute("INSERT INTO notes(id,data) VALUES (%s,%s)",(uid,Jsonb(data)))
-        if not db.execute(f"SELECT 1 FROM notes n {ACCESS} WHERE n.id=%s",(ident,)).fetchone():
+        if not db.execute("SELECT 1 FROM ai_access JOIN ai_default ON model_id IS NULL OR model_id=id WHERE note_id=%s",(ident,)).fetchone():
             db.execute("INSERT INTO ai_denied VALUES (%s)",(uid,))
         db.execute("UPDATE sorting SET state='archived',archived=%s,updated=now() WHERE note_id=%s",(uid,ident))
         db.execute("UPDATE library SET revision=revision+1")
@@ -204,7 +205,7 @@ def process():
             WHERE state='running' AND updated<now()-interval '10 minutes'""")
         row=db.execute(f"""SELECT n.id FROM notes n {ACCESS} CROSS JOIN sorting_config c
             LEFT JOIN sorting s ON s.note_id=n.id
-            WHERE c.enabled AND s.note_id IS NULL AND (n.data->>'created')::bigint>=c.since
+            WHERE c.enabled AND m.id IN (SELECT id FROM ai_zones WHERE zone<>'云端') AND s.note_id IS NULL AND (n.data->>'created')::bigint>=c.since
             AND coalesce((n.data->>'privacy')::int,1)<2 AND coalesce((n.data->>'level')::int,0)=0
             AND (n.attachment IS NOT NULL OR n.data->>'source' IN ('微信文字','微信语音','本机上传')
                  OR starts_with(n.data->>'folder','00 · 原始资料库/'))

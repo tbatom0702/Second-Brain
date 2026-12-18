@@ -10,7 +10,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from . import ai
-from .gateway import ACCESS, KINDS
+from .gateway import access
+ACCESS = access("discovery")
+from .gateway import KINDS
 
 router = APIRouter(prefix="/api/discovery")
 
@@ -22,11 +24,11 @@ def terms(text):
 
 def corpus():
     with ai.connect() as db:
-        rows = db.execute(f"""SELECT n.data,m.id,m.version FROM notes n {ACCESS}
+        rows = db.execute(f"""SELECT n.data,m.id,m.version,m.model,z.zone FROM notes n {ACCESS} JOIN ai_zones z ON z.id=m.id
             WHERE length(trim(n.data->>'body'))>0 ORDER BY (n.data->>'at')::bigint DESC,n.id""").fetchall()
         if not rows:
-            raise HTTPException(403,"没有默认模型可读的正文，请检查模型、解析状态和外发权限")
-        return [n for n,_,_ in rows if n["body"].strip()],rows[0][1],rows[0][2]
+            raise HTTPException(403,"没有检索模型可读的正文，请检查模型、解析状态和外发权限")
+        return [row[0] for row in rows if row[0]["body"].strip()],*rows[0][1:]
 
 
 def links(notes):
@@ -77,7 +79,7 @@ def links(notes):
 def graph():
     # 图谱仅使用本机资料。停用模型不移除普通资料，语义请求仍单独核验授权。
     with ai.connect() as db:
-        available=db.execute("SELECT model FROM ai_models JOIN ai_default USING(id)").fetchone()
+        available=db.execute("SELECT model FROM ai_models JOIN ai_targets USING(id) WHERE task='discovery'").fetchone()
         allowed={str(i) for i, in db.execute(f"SELECT n.id FROM notes n {ACCESS}")}
         notes=[n for n, in db.execute("""SELECT n.data FROM notes n
             LEFT JOIN LATERAL (SELECT mode FROM ai_folder_policy
@@ -98,7 +100,7 @@ class Query(BaseModel):
 
 
 def plan(q):
-    notes,mid,version=corpus()
+    notes,mid,version,model,zone=corpus()
     selected={str(i) for i in q.ids}
     words=terms(q.question)
     parts=[]
@@ -129,7 +131,7 @@ def plan(q):
     if not sources or selected-{s["id"] for s in sources}:
         raise HTTPException(422,"候选范围过大，请减少对照资料")
     payload=json.dumps([str(mid),str(version),q.question,sources],ensure_ascii=False).encode()
-    return mid,dict(model=ai.model(mid)["model"],sources=sources,total=len(found),partial=len(parts)>len(sources),
+    return mid,dict(model=model,zone=zone,sources=sources,total=len(found),partial=len(parts)>len(sources),
                     signature=hmac.digest(ai.SIGNING_KEY,payload,"sha256").hex())
 
 
@@ -212,7 +214,7 @@ quote 从对应正文原封不动摘录 6 到 70 字，不要省略、改写或�
         if len(result)>24000:
             raise HTTPException(502,"回答过长，请缩小范围")
     if not done:
-        raise HTTPException(502,"默认模型连接中断，请重试")
+        raise HTTPException(502,"检索模型连接中断，请重试")
     if p["signature"]!=plan(q)[1]["signature"]:
         raise HTTPException(409,"资料或权限已变化，结果已丢弃")
     raw,recovered=decode(result)

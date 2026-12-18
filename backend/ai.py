@@ -36,10 +36,14 @@ class Model(BaseModel):
 
 @router.get("")
 def overview():
+    from .routing import settings
     with connect() as db:
         cur=db.cursor(row_factory=dict_row)
         models=cur.execute("""SELECT id,provider,model,currency,input_rate,output_rate,enabled,endpoint,
-            vision,structured,version,coalesce(tested=version,false) AS tested FROM ai_models ORDER BY provider,model""").fetchall()
+            vision,structured,version,zone,coalesce(tested=version,false) AS tested,
+            last.status AS health,last.created AS checked FROM ai_models m JOIN ai_zones USING(id)
+            LEFT JOIN LATERAL (SELECT status,created FROM ai_usage WHERE model_id=m.id AND status!='pending'
+                ORDER BY created DESC LIMIT 1) last ON true ORDER BY provider,model""").fetchall()
         active=db.execute("SELECT active FROM ai_gateway").fetchone()[0]
         usage=cur.execute("""SELECT provider,model,currency,count(*) calls,
             count(*) FILTER (WHERE cost IS NULL) unpriced,
@@ -49,7 +53,8 @@ def overview():
         grants={str(i):str(m) if m else None for i,m in db.execute("SELECT * FROM ai_access")}
         overrides={str(i):str(m) if m else "all" for i,m in db.execute("SELECT note_id,model_id FROM ai_allowed")}
         overrides.update({str(i):"none" for i, in db.execute("SELECT note_id FROM ai_denied")})
-        return dict(models=models,usage=usage,allowed=list(grants),grants=grants,active=active,
+        return dict(models=models,routes=settings(db),zones=dict(db.execute("SELECT zone,inherit FROM ai_zone_policy").fetchall()),
+            usage=usage,allowed=list(grants),grants=grants,active=active,
             providers={**ENDPOINTS,gateway.COMPAT:"OpenAI 兼容 · 局域网 IPv4"},
             overrides=overrides,folders=db.execute("SELECT folders FROM library").fetchone()[0],
             policies=dict(db.execute("SELECT folder,mode FROM ai_folder_policy").fetchall()))
@@ -117,6 +122,8 @@ def configure(m:Model):
 @router.delete("/models/{ident}")
 def remove(ident:UUID):
     with connect() as db:
+        if db.execute("SELECT 1 FROM ai_routes WHERE main=%s OR standby=%s",(ident,ident)).fetchone():
+            raise HTTPException(409,"请先解除此模型的任务路由或备用绑定")
         db.execute("""INSERT INTO ai_denied(note_id) SELECT note_id FROM ai_allowed WHERE model_id=%s
             ON CONFLICT DO NOTHING""",(ident,))
         db.execute("DELETE FROM ai_models WHERE id=%s",(ident,))
@@ -221,9 +228,12 @@ def retrieve(q):
     if q.scope=="chat":
         return []
     with connect() as db:
-        notes=db.execute("""SELECT data FROM notes JOIN ai_access ON note_id=id
-            WHERE (model_id IS NULL OR model_id=%s) AND (%s::uuid IS NULL OR id=%s) ORDER BY id""",
-            (q.id,q.doc,q.doc) if q.scope in ("doc","assist") else (q.id,None,None))
+        doc=q.doc if q.scope in ("doc","assist") else None
+        notes=db.execute("""SELECT data FROM notes WHERE id IN (
+            SELECT note_id FROM ai_access WHERE model_id IS NULL OR model_id=%s
+            UNION SELECT note_id FROM ai_task_grants WHERE task=%s AND model_id=%s)
+            AND (%s::uuid IS NULL OR id=%s) ORDER BY id""",
+            (q.id,"assist" if q.scope=="assist" else "chat",q.id,doc,doc))
         if q.scope in ("doc","assist") and not q.doc:
             raise HTTPException(400,"请选择文档")
         terms=set(re.findall(r"[a-z0-9]+",q.question.lower()))|set(re.findall(r"(?=([一-鿿]{2}))",q.question))

@@ -152,11 +152,12 @@ def prepare(db, row):
     if m["version"] != row["model_version"]:
         raise HTTPException(409, "模型配置已变化，请重新保存任务")
     sources, size, more = [], 0, False
-    notes = db.execute("""SELECT data FROM notes JOIN ai_access ON note_id=id
-        WHERE (model_id IS NULL OR model_id=%s)
+    notes = db.execute("""SELECT data FROM notes
+        WHERE id IN (SELECT note_id FROM ai_access WHERE model_id IS NULL OR model_id=%s
+            UNION SELECT note_id FROM ai_task_grants WHERE task='review' AND model_id=%s)
         AND (NOT %s OR coalesce(data->>'source','') NOT LIKE '复盘记录 %%')
         AND (%s OR id=ANY(%s::uuid[])) ORDER BY (data->>'at')::bigint,id""",
-        (task.model, task.scope == "allowed", task.scope == "allowed", task.notes))
+        (task.model,task.model, task.scope == "allowed", task.scope == "allowed", task.notes))
     for (note,) in notes:
         if not note["body"].strip():
             continue
