@@ -1,0 +1,137 @@
+.readingDesk {
+  container-type: inline-size;
+  margin-top: 22px;
+  overflow-wrap: anywhere;
+}
+.deskBar,
+.deskPrompts,
+.taskLine,
+.evidence,
+.readingDesk fieldset {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.deskBar {
+  border-block: 1px solid var(--line);
+  padding: 8px 0;
+  margin-bottom: 18px;
+}
+.readingDesk button,
+.deskPrompts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.readingDesk button:hover,
+.deskPrompts button:hover {
+  background: var(--hover);
+}
+.deskBar [aria-pressed="true"],
+.deskPrompts button {
+  background: var(--tint);
+  color: var(--blue);
+}
+.deskBar button:last-child {
+  color: var(--blue);
+  margin-left: auto;
+}
+.deskPrompts {
+  margin-bottom: 8px;
+}
+.deskPrompts button {
+  font-size: 12px;
+  padding: 5px;
+}
+.readingDesk small {
+  color: var(--muted);
+}
+.sheet {
+  padding: clamp(12px, 4cqw, 40px);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 12px var(--shadow);
+  line-height: 1.85;
+  color: var(--body);
+}
+.sheet p:first-of-type {
+  font-size: 20px;
+  text-align: center;
+  font-weight: 600;
+}
+.cells {
+  display: flex;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.cells span {
+  flex: 1;
+  padding: 6px;
+  white-space: pre-wrap;
+}
+.cells span:nth-child(odd) {
+  background: var(--rail);
+}
+article:has(.paired) {
+  max-width: 1420px;
+}
+.paired {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.paired > div {
+  overflow: auto;
+  max-height: 68vh;
+}
+@container (max-width:620px) {
+  .paired {
+    grid-template-columns: 100%;
+  }
+  .paired > div {
+    max-height: 40vh;
+  }
+}
+.evidence,
+.taskLine {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  width: 100%;
+}
+.evidence button:first-child {
+  flex: 1;
+  text-align: left;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  display: block;
+  font-size: 14px;
+  min-width: 0;
+}
+.evidence svg {
+  color: var(--blue);
+  margin-right: 6px;
+}
+.readingDesk fieldset {
+  border: 0;
+  padding: 12px 0;
+  min-width: 0;
+}
+.taskLine input:not([type="checkbox"]),
+.taskLine textarea {
+  background: var(--rail);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 5px;
+  width: 140px;
+}
+.taskLine textarea {
+  flex: 1 1 70%;
+  resize: vertical;
+}
+.taskLine input:checked + textarea {
+  text-decoration: line-through;
+}

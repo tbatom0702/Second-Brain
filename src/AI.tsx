@@ -598,6 +598,32 @@ export function Cloud({
       ) : (
         <div className="composer">
           {msg && <p role="alert">{msg}</p>}
+          {doc?.file && !busy && (
+            <section className="deskPrompts">
+              {Object.entries({
+                会议复盘:
+                  "整理会议主题、主要问题、原因、决议与待确认建议。明确区分已决定和仅提出。",
+                行动清单:
+                  "列出行动事项、责任人、截止日期与依赖，缺失信息标注未明确。",
+                风险分析: "识别风险和证据，按影响排序，另列建议与待核实事项。",
+              }).map(([label, prompt]) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    select("doc");
+                    include(false);
+                    say("");
+                    write(
+                      prompt +
+                        " 只依据当前文档提供的片段，逐项引用原文，勿推测事实。",
+                    );
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </section>
+          )}
           <div>
             <select
               aria-label="知识范围"

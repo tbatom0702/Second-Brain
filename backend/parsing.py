@@ -74,6 +74,53 @@ def result(ident:UUID):
         return {"text":row[0]}
 
 
+from datetime import date
+
+
+class Action(BaseModel):
+    title: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    owner: str = Field(max_length=80)
+    due: date | None
+    done: bool
+    quote: str = Field(max_length=500)
+
+
+class ActionList(BaseModel):
+    digest: str
+    revision: int = Field(ge=0)
+    items: list[Action] = Field(max_length=100)
+
+
+@router.get("/{ident}/actions")
+def actions(ident: UUID):
+    with ai.connect() as db:
+        row = db.execute("""SELECT attachment,coalesce(revision,0),coalesce(items,'[]')
+            FROM notes LEFT JOIN reading_actions ON id=note_id AND attachment=digest
+            WHERE id=%s AND attachment IS NOT NULL AND NOT (data->>'trash')::boolean""",
+            (ident,)).fetchone()
+        if not row:
+            raise HTTPException(404,"文档不可用")
+        return dict(digest=row[0],revision=row[1],items=row[2])
+
+
+@router.post("/{ident}/actions")
+def save_actions(ident: UUID, data: ActionList):
+    with ai.connect() as db:
+        note = db.execute("""SELECT id FROM notes WHERE id=%s AND attachment=%s
+            AND NOT (data->>'trash')::boolean FOR UPDATE""",(ident,data.digest)).fetchone()
+        if not note:
+            raise HTTPException(409,"附件已变更")
+        key = (ident,data.digest)
+        old = db.execute("SELECT revision FROM reading_actions WHERE note_id=%s AND digest=%s",key).fetchone()
+        if data.revision != (old[0] if old else 0):
+            raise HTTPException(409,"事项已变更，请刷新后重试")
+        data.revision += 1
+        db.execute("""INSERT INTO reading_actions VALUES (%s,%s,%s,%s)
+            ON CONFLICT(note_id,digest) DO UPDATE SET revision=excluded.revision,items=excluded.items""",
+            (*key,data.revision,Jsonb(data.model_dump(mode="json")["items"])))
+        return data
+
+
 def extract(raw,fmt):
     try:
         res=subprocess.run([sys.executable,"-I","-X","utf8",str(ROOT/"backend/extract.py"),fmt],

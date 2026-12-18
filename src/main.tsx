@@ -61,6 +61,7 @@ import {
 } from "lucide-react";
 import { load, save, type Entry, type Library } from "./data";
 import { Assistant } from "./Assistant";
+import { Desk } from "./Desk";
 import { Sun, Moon, Ellipsis, Maximize, Minimize, Network } from "lucide-react";
 import "./style.css";
 
@@ -819,48 +820,59 @@ function App({ initial }: { initial: Library }) {
                     </button>
                   )}
                 {doc.file && <Preview file={doc.file} />}
-                <div className="prose">
-                  <Markdown
-                    remarkPlugins={[remarkGfm]}
-                    rehypePlugins={[annotateLines]}
-                    skipHtml
-                    components={{
-                      img: ({ src, alt }) =>
-                        typeof src === "string" && imagePath.test(src) ? (
-                          <img src={src} alt={alt || "插图"} loading="lazy" />
-                        ) : (
-                          <small>已阻止外部图片</small>
-                        ),
-                      a: ({ href, children }) => {
-                        const id = noteKey(href);
-                        const target = active.find((n) => n.id === id);
-                        return id ? (
-                          target ? (
-                            <a
-                              href={href}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                read(target);
-                              }}
-                            >
-                              {target.title}
-                            </a>
+                <Desk
+                  key={doc.id + doc.file?.name}
+                  doc={doc}
+                  citation={citation}
+                  go={(line) => jump({ id: doc.id, line })}
+                  ai={() => {
+                    full(false);
+                    setHelp(true);
+                  }}
+                >
+                  <div className="prose">
+                    <Markdown
+                      remarkPlugins={[remarkGfm]}
+                      rehypePlugins={[annotateLines]}
+                      skipHtml
+                      components={{
+                        img: ({ src, alt }) =>
+                          typeof src === "string" && imagePath.test(src) ? (
+                            <img src={src} alt={alt || "插图"} loading="lazy" />
                           ) : (
-                            <span title="目标已移入回收站">
-                              {children}（不可用）
-                            </span>
-                          )
-                        ) : (
-                          <a href={href} target="_blank" rel="noreferrer">
-                            {children}
-                          </a>
-                        );
-                      },
-                    }}
-                  >
-                    {doc.body}
-                  </Markdown>
-                </div>
+                            <small>已阻止外部图片</small>
+                          ),
+                        a: ({ href, children }) => {
+                          const id = noteKey(href);
+                          const target = active.find((n) => n.id === id);
+                          return id ? (
+                            target ? (
+                              <a
+                                href={href}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  read(target);
+                                }}
+                              >
+                                {target.title}
+                              </a>
+                            ) : (
+                              <span title="目标已移入回收站">
+                                {children}（不可用）
+                              </span>
+                            )
+                          ) : (
+                            <a href={href} target="_blank" rel="noreferrer">
+                              {children}
+                            </a>
+                          );
+                        },
+                      }}
+                    >
+                      {doc.body}
+                    </Markdown>
+                  </div>
+                </Desk>
                 {!doc.trash && (
                   <References doc={doc} entries={active} read={read} />
                 )}

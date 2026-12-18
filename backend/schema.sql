@@ -75,3 +75,8 @@ CREATE TABLE IF NOT EXISTS extractions (
  message text NOT NULL DEFAULT ''
 );
 GRANT SELECT,INSERT,UPDATE ON extractions TO brain_web;
+CREATE TABLE IF NOT EXISTS reading_actions (
+ note_id uuid REFERENCES notes(id), digest text REFERENCES attachments(digest),
+ revision bigint NOT NULL, items jsonb NOT NULL, PRIMARY KEY(note_id,digest)
+);
+GRANT SELECT,INSERT,UPDATE ON reading_actions TO brain_web;

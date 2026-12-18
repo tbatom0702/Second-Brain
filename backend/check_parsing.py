@@ -58,6 +58,19 @@ def check_parsing(client,connect):
     assert rows[manual["id"]]["body"]=="保留手动正文"
     assert client.get(base+"/"+manual["id"]).json()["text"]=="file body"
     assert "会议复盘" in rows[image["id"]]["body"]
+    path=base+"/"+manual["id"]+"/actions"
+    initial=client.get(path).json()
+    assert initial["items"]==[]
+    initial["items"]=[dict(title="核对方案",owner="项目组",due="2027-01-01",done=False,quote="file body")]
+    assert client.post(path,json=initial).is_success
+    assert client.post(path,json=initial).status_code==409
+    saved=client.get(path).json()
+    assert saved["items"]==initial["items"]
+    saved["items"][0]["done"]=True
+    assert client.post(path,json=saved).is_success
+    assert client.get(path).json()["items"][0]["done"]
+    assert client.get(base+"/"+image["id"]+"/actions").json()["items"]==[]
+    assert client.post(path,json={**saved,"revision":2,"digest":image["file"]["digest"]}).status_code==409
     assert client.post(base+"/"+image["id"]+"/describe",json=dict(digest=image["file"]["digest"],confirmed=True)).status_code==403
     assert client.post(base+"/queue",json={"ids":[n["id"]]}).json()["count"]==1
     assert client.post(base+"/queue",json={"ids":[n["id"]]}).json()["count"]==0
