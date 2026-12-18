@@ -4,6 +4,11 @@ from . import review, ai
 
 
 def check_review(client, connect):
+    sample = [{"id":"a","body":"项目尚未完成"}]
+    proposal = "- [ ] 跟踪进度｜未明确｜未明确｜项目尚未完成 [1]"
+    assert len(list(review.proposals(proposal,sample)))==1
+    assert not list(review.proposals(proposal.replace("尚未","已经"),sample))
+    assert not list(review.proposals(proposal.replace("[1]","[2]"),sample))
     base = "/api/reviews"
     def post(path, **body):
         return client.post(base+path,json=body)

@@ -93,11 +93,19 @@ def overview():
         runs = cur.execute("""SELECT r.id,r.task,r.started,r.finished,r.state,r.message,r.archived,
             detail->>'name' AS name,detail->>'model' AS model,detail->>'trigger' AS trigger,
             jsonb_array_length(detail->'sources') AS count,
+            jsonb_path_query_array(detail,'$.sources[*].id') AS source_ids,
             u.tokens_in,u.tokens_out,u.currency,u.cost
             FROM review_runs r LEFT JOIN ai_usage u ON u.kind='review:'||r.id::text
             WHERE r.state='pending' OR r.id IN (SELECT id FROM review_runs ORDER BY started DESC LIMIT 100)
             ORDER BY started DESC""").fetchall()
-        return dict(tasks=tasks, runs=runs)
+        reminders = cur.execute("""SELECT n.id,data->>'title' AS document,
+            item->>'title' AS title,item->>'owner' AS owner,item->>'due' AS due
+            FROM reading_actions a JOIN notes n ON n.id=a.note_id AND n.attachment=a.digest
+            CROSS JOIN LATERAL jsonb_array_elements(a.items) item
+            WHERE NOT (data->>'trash')::boolean AND item->>'done'='false'
+            AND item->>'due' <= to_char((now() AT TIME ZONE 'Asia/Shanghai')::date+7,'YYYY-MM-DD')
+            ORDER BY due""").fetchall()
+        return dict(tasks=tasks, runs=runs, reminders=reminders)
 
 
 @router.post("/save")
@@ -248,6 +256,37 @@ def execute(ident, signature=None):
 @router.post("/{ident}/run")
 def run(ident: UUID, request: Execute):
     return execute(ident, request.signature)
+
+
+def proposals(result, sources):
+    for line in result.splitlines():
+        match = re.fullmatch(r"- \[ \] (.{1,500}?)\s*[\|｜]([^|｜]*)[\|｜]([^|｜]*)[\|｜](.{1,500}?)\s*\[(\d{1,3})\][。.]?",line.strip())
+        if not match:
+            continue
+        title, owner, due, quote, ref = (x.strip() for x in match.groups())
+        if not title or not quote or not 1 <= int(ref) <= len(sources):
+            continue
+        source = sources[int(ref)-1]
+        if quote not in source["body"]:
+            continue
+        yield dict(id=source["id"],title=title,quote=quote,owner=owner[:80] if owner!="未明确" else "",
+                   due=due if re.fullmatch(r"\d{4}-\d\d-\d\d",due) else None,done=False)
+
+
+@router.get("/suggestions/{ident}")
+def suggestions(ident: UUID):
+    with ai.connect() as db:
+        rows = db.execute("""SELECT r.result,r.detail->'sources',n.data->>'body'
+            FROM review_runs r JOIN notes n ON n.id=%s
+            WHERE NOT (n.data->>'trash')::boolean AND r.state IN ('pending','archived')
+            AND (r.detail->'sources') @> %s ORDER BY r.started DESC LIMIT 20""",
+            (ident,Jsonb([dict(id=str(ident))])))
+        items = {}
+        for result,sources,body in rows:
+            for item in proposals(result,sources):
+                if item.pop("id")==str(ident) and item["quote"] in body:
+                    items.setdefault(item["title"],item)
+        return list(items.values())[:100]
 
 
 @router.get("/runs/{rid}")

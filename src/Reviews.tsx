@@ -24,6 +24,8 @@ const states = {
   skipped: "已跳过",
 };
 const templates = {
+  深度分析:
+    "请用中文生成深度分析报告（约1200字）。按二级标题分为：核心结论、问题与根因、已确认决议、风险优先级、行动建议、可复用知识、复盘检查点。多篇时对照共识、冲突与时间变化。严格区分现状、发言人提议、正式决议和你的建议，未明确决议请直说。不要把发言人当作负责人。行动建议写成3至6行，严格逐行使用以下纯文本格式，不使用表格或加粗：- [ ] 具体行动｜负责人或未明确｜YYYY-MM-DD或未明确｜逐字摘录一段连续原文 [1]。末尾引用编号对应实际来源，不加句号。负责人和日期禁止推测。其余结论也需标注来源。",
   每日小结:
     "概括今天的关键进展、尚未解决的问题和明天可执行的行动。标注需要我确认的判断。",
   每周复盘:
@@ -45,6 +47,7 @@ type Spec = {
 };
 type Task = { id: string; version: string; spec: Spec; due?: string };
 type Run = {
+  source_ids: string[];
   id: string;
   name: string;
   started: string;
@@ -106,6 +109,7 @@ function schedule(s: Spec) {
   );
 }
 function Editor({
+  source,
   task,
   config,
   db,
@@ -113,6 +117,7 @@ function Editor({
   manage,
 }: {
   task?: Task;
+  source?: Entry;
   config: Config;
   db: Library;
   save: (p: object) => void;
@@ -121,16 +126,23 @@ function Editor({
   const options = config.models.filter((m) => m.enabled);
   const [s, set] = useState<Spec>(
     task?.spec ?? {
-      name: "每周复盘",
+      name: source ? ("深度分析 · " + source.title).slice(0, 80) : "每周复盘",
       model: options.find((m) => m.provider === "qwen3-8-27b")?.id || "",
       period: "weekly",
       day: 7,
       clock: "20:00",
-      prompt: templates.每周复盘,
-      incremental: true,
+      prompt: source ? templates.深度分析 : templates.每周复盘,
+      incremental: !source,
       automatic: false,
       scope: "selected",
-      notes: [],
+      notes:
+        source &&
+        config.allowed.includes(source.id) &&
+        (!config.grants[source.id] ||
+          config.grants[source.id] ===
+            options.find((m) => m.provider === "qwen3-8-27b")?.id)
+          ? [source.id]
+          : [],
     },
   );
   const [query, search] = useState("");
@@ -232,6 +244,11 @@ function Editor({
       </select>
       {s.scope === "selected" && (
         <div className="revChoices">
+          {source && !eligible.some((n) => n.id === source.id) && (
+            <small>
+              当前文档未获所选模型授权，或没有可用正文。请先核对外发权限。
+            </small>
+          )}
           <input
             aria-label="筛选笔记"
             placeholder="搜索已授权笔记"
@@ -353,7 +370,7 @@ function Editor({
           }
         >
           <Check />
-          保存任务
+          {source && !s.automatic ? "保存并预览全文" : "保存任务"}
         </button>
       </div>
     </form>
@@ -361,6 +378,7 @@ function Editor({
 }
 
 export default function Reviews({
+  source,
   db,
   origin,
   commit,
@@ -369,6 +387,7 @@ export default function Reviews({
 }: {
   db: Library;
   origin?: Entry;
+  source?: Entry;
   commit: (db: Library) => void;
   read: (n: Entry) => void;
   manage: () => void;
@@ -376,7 +395,16 @@ export default function Reviews({
   const [config, configure] = useState<Config>();
   const [tasks, list] = useState<Task[]>([]),
     [runs, log] = useState<Run[]>([]);
-  const [tab, select] = useState("复盘任务"),
+  const [reminders, remind] = useState<
+    {
+      id: string;
+      document: string;
+      owner: string;
+      due: string;
+      title: string;
+    }[]
+  >([]);
+  const [tab, select] = useState(source ? "新建任务" : "复盘任务"),
     [task, focus] = useState<Task>(),
     [plan, preview] = useState<Plan>(),
     [record, inspect] = useState<Run & Detail>();
@@ -386,6 +414,7 @@ export default function Reviews({
   async function refresh() {
     const [data, c] = await Promise.all([api(), configuration()]);
     list(data.tasks);
+    remind(data.reminders || []);
     log(data.runs);
     configure(c);
   }
@@ -403,6 +432,15 @@ export default function Reviews({
   useEffect(() => {
     void act(async () => {
       await refresh();
+      if (source) {
+        const latest = (await api()).runs.find(
+          (r: Run) => r.state === "pending" && r.source_ids.includes(source.id),
+        );
+        if (latest) {
+          go("待审核");
+          await openRun(latest);
+        }
+      }
       if (origin) {
         const r = await api("/runs/" + origin.source!.slice(5));
         if (r.archived !== origin.id)
@@ -489,7 +527,7 @@ export default function Reviews({
         </div>
       ) : (
         <div className="aiTabs">
-          {["复盘任务", "待审核", "执行记录"].map((t) => (
+          {["复盘任务", "待审核", "执行记录", "到期提醒"].map((t) => (
             <button
               key={t}
               className={tab === t ? "active" : ""}
@@ -497,6 +535,7 @@ export default function Reviews({
             >
               {t}
               {t === "待审核" && " · " + pending.length}
+              {t === "到期提醒" && " · " + reminders.length}
             </button>
           ))}
           <span className="spacer" />
@@ -513,15 +552,25 @@ export default function Reviews({
       )}
       {editing && config ? (
         <Editor
+          source={!task ? source : undefined}
           task={task}
           config={config}
           db={db}
           manage={manage}
           save={(p) =>
             act(async () => {
-              await api("/save", p);
+              const { id } = await api("/save", p);
               go("复盘任务");
               await refresh();
+              if (source && !task && !(p as { task: Spec }).task.automatic) {
+                const saved = (await api()).tasks.find(
+                  (t: Task) => t.id === id,
+                );
+                if (saved) {
+                  focus(saved);
+                  preview(await api("/" + id + "/preview"));
+                }
+              }
             })
           }
         />
@@ -548,6 +597,11 @@ export default function Reviews({
             {when(record.started)} · {record.model} · {states[record.state]}
           </small>
           <p>{record.message}</p>
+          {record.result.includes("- [ ]") && (
+            <small>
+              行动建议需单独确认。打开来源文档的「行动事项」，核对引文、负责人和期限，加入草稿后保存。报告归档不会自动创建事项。
+            </small>
+          )}
           <details>
             <summary>本次提炼要求</summary>
             <pre>{record.prompt}</pre>
@@ -663,6 +717,37 @@ export default function Reviews({
                   ))}
             </>
           )}
+        </>
+      ) : tab === "到期提醒" ? (
+        <>
+          <small>
+            已逾期和未来七天内到期的未完成事项 · 北京时间 · 点击打开来源文档
+          </small>
+          {!reminders.length && <p>暂无到期事项</p>}
+          {reminders.map((x, i) => (
+            <button
+              key={i}
+              className="revItem"
+              onClick={() => {
+                const n = db.entries.find((n) => n.id === x.id);
+                if (n) read(n);
+              }}
+            >
+              <div>
+                <strong>{x.title}</strong>
+                <small>
+                  {x.document} · {x.owner || "未指定负责人"}
+                </small>
+              </div>
+              {x.due <
+              new Date().toLocaleDateString("sv-SE", {
+                timeZone: "Asia/Shanghai",
+              })
+                ? "已逾期 "
+                : ""}
+              {x.due}
+            </button>
+          ))}
         </>
       ) : tab === "复盘任务" ? (
         <>

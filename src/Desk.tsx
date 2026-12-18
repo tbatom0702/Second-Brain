@@ -17,6 +17,7 @@ type Props = {
   citation?: { id: string; line: number };
   go: (line: number) => void;
   ai: () => void;
+  deep: () => void;
 };
 
 export function Desk(p: Props) {
@@ -37,6 +38,7 @@ function Reader({
   citation,
   go,
   ai,
+  deep,
   digest,
 }: Props & { digest: string }) {
   const [tab, show] = useState("正文"),
@@ -46,6 +48,25 @@ function Reader({
     [error, warn] = useState(""),
     [busy, lock] = useState(false);
   const url = "/api/parsing/" + doc.id;
+  const [suggestions, suggest] = useState<Item[]>([]);
+  useEffect(() => {
+    if (tab !== "行动事项") return;
+    let active = true;
+    fetch("/api/reviews/suggestions/" + doc.id)
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then((items) => {
+        if (active) suggest(items);
+      })
+      .catch(() => {
+        if (active) warn("AI 建议读取失败");
+      });
+    return () => {
+      active = false;
+    };
+  }, [doc.id, tab]);
   function set(value: List) {
     update(value);
     feedback("有未保存的修改，切换文档前请保存");
@@ -125,6 +146,9 @@ function Reader({
     });
   }
   const items = list?.items || [];
+  const available = suggestions.filter(
+    (x) => !items.some((y) => y.title === x.title),
+  );
   const compare = tab === "对照";
   return (
     <section className="readingDesk">
@@ -137,6 +161,7 @@ function Reader({
               : ""}
           </button>
         ))}
+        <button onClick={deep}>深度分析</button>
         <button onClick={ai}>
           <Sparkles />
           AI 分析
@@ -205,10 +230,36 @@ function Reader({
       )}
       {tab === "行动事项" && (
         <>
-          <small role="status">{status||"仅保存在当前附件下，修改后点击保存。"}</small>
+          <small role="status">
+            {status || "仅保存在当前附件下，修改后点击保存。"}
+          </small>
           {error && <p role="alert">{error}</p>}
           {list && (
             <fieldset disabled={busy}>
+              {!!available.length && (
+                <details open style={{ width: "100%" }}>
+                  <summary>AI 行动建议 · {available.length} 条待核对</summary>
+                  <small>
+                    来自最近 20
+                    份待审核或已归档报告。核实责任人和期限后再保存，驳回报告不会删除已保存事项。
+                  </small>
+                  {available.map((x) => (
+                    <div key={x.title} className="evidence">
+                      <div style={{ flex: 1 }}>
+                        {x.title}
+                        <br />
+                        <small>依据 · {x.quote}</small>
+                      </div>
+                      <button
+                        disabled={items.length >= 100}
+                        onClick={() => set({ ...list, items: [x, ...items] })}
+                      >
+                        加入草稿
+                      </button>
+                    </div>
+                  ))}
+                </details>
+              )}
               {items.map((item, i) => {
                 const source =
                   item.quote &&

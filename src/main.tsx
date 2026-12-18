@@ -626,7 +626,7 @@ function App({ initial }: { initial: Library }) {
             </button>
             <button className="aiSettings" onClick={() => open("复盘中心")}>
               <CalendarClock />
-              复盘中心
+              分析与复盘中心
             </button>
             <button className="aiSettings" onClick={() => open("模型")}>
               <Sparkles />
@@ -821,6 +821,7 @@ function App({ initial }: { initial: Library }) {
                   )}
                 {doc.file && <Preview file={doc.file} />}
                 <Desk
+                  deep={() => open("深度分析", doc)}
                   key={doc.id + doc.file?.name}
                   doc={doc}
                   citation={citation}
@@ -1117,8 +1118,8 @@ function App({ initial }: { initial: Library }) {
                           "解析结果",
                         ].includes(modal)
                       ? modal
-                      : modal === "复盘中心" || modal === "复盘来源"
-                        ? "复盘中心"
+                      : ["复盘中心", "复盘来源", "深度分析"].includes(modal)
+                        ? "深度分析与知识沉淀中心"
                         : modal === "存储"
                           ? "本地资料"
                           : modal === "历史"
@@ -1170,9 +1171,10 @@ function App({ initial }: { initial: Library }) {
             />
           </Suspense>
         )}
-        {(modal === "复盘中心" || modal === "复盘来源") && (
+        {["复盘中心", "复盘来源", "深度分析"].includes(modal) && (
           <Suspense fallback={<p>加载复盘中心…</p>}>
             <Reviews
+              source={modal === "深度分析" ? item : undefined}
               origin={modal === "复盘来源" ? item : undefined}
               db={db}
               commit={set}

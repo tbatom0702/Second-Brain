@@ -61,14 +61,16 @@ def check_parsing(client,connect):
     path=base+"/"+manual["id"]+"/actions"
     initial=client.get(path).json()
     assert initial["items"]==[]
-    initial["items"]=[dict(title="核对方案",owner="项目组",due="2027-01-01",done=False,quote="file body")]
+    initial["items"]=[dict(title="核对方案",owner="项目组",due="2020-01-01",done=False,quote="file body")]
     assert client.post(path,json=initial).is_success
+    assert any(r["id"]==manual["id"] for r in client.get("/api/reviews").json()["reminders"])
     assert client.post(path,json=initial).status_code==409
     saved=client.get(path).json()
     assert saved["items"]==initial["items"]
     saved["items"][0]["done"]=True
     assert client.post(path,json=saved).is_success
     assert client.get(path).json()["items"][0]["done"]
+    assert not any(r["id"]==manual["id"] for r in client.get("/api/reviews").json()["reminders"])
     assert client.get(base+"/"+image["id"]+"/actions").json()["items"]==[]
     assert client.post(path,json={**saved,"revision":2,"digest":image["file"]["digest"]}).status_code==409
     assert client.post(base+"/"+image["id"]+"/describe",json=dict(digest=image["file"]["digest"],confirmed=True)).status_code==403
