@@ -155,9 +155,11 @@ def download(media):
 
 
 def audio(raw):
-    if raw.startswith((b"#!SILK_V3", b"\x02#!SILK_V3")):
+    opus=raw.startswith(b"#!OPUS_RAW_V1")
+    if opus or raw.startswith((b"#!SILK_V3", b"\x02#!SILK_V3")):
         try:
-            pcm=subprocess.run(["node",str(ROOT/"backend/silk.mjs")],input=raw,capture_output=True,
+            script="opus.mjs" if opus else "silk.mjs"
+            pcm=subprocess.run(["node",str(ROOT/"backend"/script)],input=raw,capture_output=True,
                 timeout=20,check=True,creationflags=subprocess.CREATE_NO_WINDOW).stdout
             out=io.BytesIO()
             with wave.open(out,"wb") as w:
@@ -165,7 +167,7 @@ def audio(raw):
                 w.writeframes(pcm)
             return out.getvalue(),"wav","audio/wav"
         except (OSError,subprocess.SubprocessError):
-            return raw,"silk","audio/silk"
+            return (raw,"opusraw","application/octet-stream") if opus else (raw,"silk","audio/silk")
     if raw.startswith(b"RIFF") and raw[8:12]==b"WAVE":
         return raw,"wav","audio/wav"
     if raw.startswith(b"ID3") or (len(raw)>1 and raw[0]==255 and raw[1]&224==224):
@@ -223,9 +225,9 @@ def ingest(event,origin,text,raw=None,name="",session=None,at=None):
         if play:
             payload,ext,mime=play
             digest=store(db,raw)
-            name=name or ("微信语音.silk" if raw!=payload else "微信语音."+ext)
+            name=name or ("微信语音.opusraw" if raw.startswith(b"#!OPUS_RAW_V1") else "微信语音.silk" if raw!=payload else "微信语音."+ext)
             note["file"]=dict(digest=digest if raw==payload else store(db,payload),name="录音."+ext,type=mime)
-            if not text and has_key and session and auto and ext not in ("silk","amr"):
+            if not text and has_key and session and auto and ext not in ("silk","amr","opusraw"):
                 state="queued"
         db.execute("INSERT INTO notes VALUES (%s,%s,%s)",(ident,Jsonb(note),note.get("file",{}).get("digest")))
         db.execute("""INSERT INTO voice_items(note_id,event,origin,raw_digest,raw_name,transcript,engine,state,original_at)
@@ -344,7 +346,7 @@ def retry(ident:UUID):
         if not db.execute("""UPDATE voice_items SET state='manual',error='' FROM notes
             WHERE note_id=%s AND notes.id=note_id AND state IN ('waiting','failed')
             AND NOT (data->>'trash')::boolean AND (data->>'privacy')::int<2
-            AND data->'file'->>'type' NOT IN ('audio/silk','audio/amr')""",(ident,)).rowcount:
+            AND data->'file'->>'type' NOT IN ('audio/silk','audio/amr','application/octet-stream')""",(ident,)).rowcount:
             raise HTTPException(409,"当前格式、隐私等级或处理状态不允许转写")
     return {"ok":True}
 

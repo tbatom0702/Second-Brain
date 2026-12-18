@@ -6,6 +6,12 @@ from . import voice
 
 
 def check_voice(client, connect):
+    # 用合成静音帧覆盖微信原始 Opus 封装，不保存用户的真实语音样本。
+    opus=b"#!OPUS_RAW_V1\x02\x01\x00"+b"\x03\x00\xf8\xff\xfe"*10
+    decoded,ext,mime=voice.audio(opus)
+    assert ext=="wav" and mime=="audio/wav"
+    with wave.open(io.BytesIO(decoded)) as wav:
+        assert wav.getnframes()==4800 and wav.getframerate()==24000
     base="/api/voice"
     def items():
         return client.get(base).json()["items"]
