@@ -7,8 +7,9 @@ if __name__ == "__main__":
     from .review import scheduler
     from .voice import listen, transcriber
     from .parsing import worker as parser
+    from .sorting import worker as sorter
     stop = Event()
-    workers = [Thread(target=job, args=(stop,), daemon=True) for job in (scheduler,listen,transcriber,parser)]
+    workers = [Thread(target=job, args=(stop,), daemon=True) for job in (scheduler,listen,transcriber,parser,sorter)]
     for worker in workers:
         worker.start()
     try:

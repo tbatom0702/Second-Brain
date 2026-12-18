@@ -104,3 +104,15 @@ CREATE OR REPLACE VIEW ai_access AS
  ELSE coalesce((n.data->>'privacy')::int,1) IN (0,1) AND
  (g.note_id IS NOT NULL OR (coalesce(f.mode,'auto')='auto' AND lan.id IS NOT NULL)) END;
 GRANT SELECT ON ai_access TO brain_web;
+CREATE TABLE IF NOT EXISTS sorting_config (
+ id int PRIMARY KEY CHECK (id=1), enabled boolean NOT NULL, since bigint NOT NULL
+);
+INSERT INTO sorting_config VALUES(1,true,(extract(epoch FROM now())*1000)::bigint)
+ ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS sorting (
+ note_id uuid PRIMARY KEY REFERENCES notes(id), token uuid NOT NULL,
+ stamp text NOT NULL, state text NOT NULL, proposal jsonb, message text DEFAULT '',
+ updated timestamptz NOT NULL DEFAULT now(), archived uuid REFERENCES notes(id)
+);
+GRANT SELECT,UPDATE ON sorting_config TO brain_web;
+GRANT SELECT,INSERT,UPDATE ON sorting TO brain_web;

@@ -12,6 +12,7 @@ const Writer = lazy(() => import("./Writer"));
 const Reviews = lazy(() => import("./Reviews"));
 const Voice = lazy(() => import("./Voice"));
 const Parsing = lazy(() => import("./Parsing"));
+const Sorting = lazy(() => import("./Sorting"));
 import { Manager } from "./AI";
 import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
@@ -36,6 +37,7 @@ import {
   Trash2,
   Inbox,
   Folder,
+  FolderTree,
   FileText,
   FileUp,
   PanelLeft,
@@ -616,6 +618,10 @@ function App({ initial }: { initial: Library }) {
             />
           </nav>
           <footer>
+            <button className="aiSettings" onClick={() => open("智能归档中心")}>
+              <FolderTree />
+              智能归档中心
+            </button>
             <button className="aiSettings" onClick={() => open("解析中心")}>
               <ScanText />
               解析中心
@@ -792,6 +798,15 @@ function App({ initial }: { initial: Library }) {
                   {doc.body.replace(/\s/g, "").length} 字
                 </div>
                 <Attributes n={doc} />
+                {!doc.trash && !doc.source?.startsWith("智能归档 ") && (
+                  <button
+                    className="accent"
+                    onClick={() => open("智能分类", doc)}
+                  >
+                    <FolderTree />
+                    智能分类
+                  </button>
+                )}
                 {/^复盘记录 [0-9a-f-]{36}$/.test(doc.source || "") && (
                   <button
                     className="accent"
@@ -1116,6 +1131,8 @@ function App({ initial }: { initial: Library }) {
                           "自动归档设置",
                           "解析中心",
                           "解析结果",
+                          "智能归档中心",
+                          "智能分类",
                         ].includes(modal)
                       ? modal
                       : ["复盘中心", "复盘来源", "深度分析"].includes(modal)
@@ -1145,6 +1162,20 @@ function App({ initial }: { initial: Library }) {
             save={mutate}
             busy={busy}
           />
+        )}
+        {(modal === "智能归档中心" || modal === "智能分类") && (
+          <Suspense fallback={<p>加载分类建议…</p>}>
+            <Sorting
+              db={db}
+              initial={modal === "智能分类" ? item.id : undefined}
+              commit={set}
+              read={(n) => {
+                open();
+                nav(0);
+                read(n);
+              }}
+            />
+          </Suspense>
         )}
         {(modal === "解析中心" || modal === "解析结果") && (
           <Suspense fallback={<p>加载解析中心…</p>}>

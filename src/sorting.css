@@ -1,0 +1,64 @@
+.sorting h3,
+.sorting blockquote {
+  overflow-wrap: anywhere;
+}
+.sorting form {
+  margin-top: 18px;
+}
+.sorting form label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0;
+  min-width: 0;
+}
+.sorting form input,
+.sorting form textarea,
+.sorting form select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.sorting form textarea {
+  resize: vertical;
+}
+.sorting .sortGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(135px, 1fr);
+  gap: 12px;
+}
+.sorting .sortGrid label {
+  margin: 0;
+}
+.sorting blockquote {
+  margin: 12px 0 22px;
+  border-left: 3px solid var(--blue);
+  padding: 8px 14px;
+  line-height: 1.75;
+  background: var(--rail);
+}
+.sorting summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.sorting .parseHead:last-child {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  margin-bottom: 0;
+}
+@media (max-width: 540px) {
+  .sorting .sortGrid {
+    grid-template-columns: 100%;
+  }
+}

@@ -284,4 +284,6 @@ app.include_router(review_router)
 from .voice import router as voice_router
 app.include_router(voice_router)
 app.include_router(parsing_router)
+from .sorting import router as sorting_router
+app.include_router(sorting_router)
 app.mount("/", StaticFiles(directory=ROOT / "dist", html=True))

@@ -60,6 +60,8 @@ def check():
                 check_catalog(client,connect)
                 from .check_parsing import check_parsing
                 check_parsing(client,connect)
+                from .check_sorting import check_sorting
+                check_sorting(client,connect)
             backup(name).unlink()
             print("隔离库接口和备份恢复校验完成")
 
