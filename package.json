@@ -2,7 +2,7 @@
   "name": "second-brain",
   "type": "module",
   "private": true,
-  "version": "0.5.4",
+  "version": "0.5.5",
   "scripts": {
     "dev": "vite build --watch",
     "build": "tsc --noEmit && vite build",
@@ -29,6 +29,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
+    "silk-wasm": "^3.7.1",
     "typescript": "^7.0.2",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",

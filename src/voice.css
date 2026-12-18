@@ -1,0 +1,66 @@
+.voice {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.voice .active {
+  color: var(--blue);
+  background: var(--tint);
+}
+.voice small {
+  color: var(--muted);
+  display: block;
+  line-height: 1.7;
+}
+.voiceEmpty {
+  text-align: center;
+  padding: 36px 0;
+}
+.voiceEmpty > svg {
+  color: var(--blue);
+  width: 36px;
+  height: 36px;
+}
+.voiceEmpty button {
+  margin: auto;
+}
+.voice .filter {
+  flex: 1;
+  min-width: 120px;
+}
+.voiceCard {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.voiceTitle {
+  padding: 5px 0;
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  white-space: normal;
+}
+.voiceTitle small {
+  flex: none;
+  color: var(--blue);
+}
+.voice audio {
+  width: 100%;
+  margin: 12px 0;
+}
+.voiceCard p {
+  white-space: pre-wrap;
+}
+.voice a {
+  color: var(--blue);
+}
+.voice.manager label {
+  white-space: normal;
+}
+.voice .aiTabs {
+  gap: 3px;
+}
+.voice .aiTabs button {
+  font-size: 13px;
+  padding: 7px;
+}

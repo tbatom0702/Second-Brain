@@ -5,11 +5,14 @@ from .db import bootstrap
 if __name__ == "__main__":
     bootstrap()
     from .review import scheduler
+    from .voice import listen, transcriber
     stop = Event()
-    worker = Thread(target=scheduler, args=(stop,), daemon=True)
-    worker.start()
+    workers = [Thread(target=job, args=(stop,), daemon=True) for job in (scheduler,listen,transcriber)]
+    for worker in workers:
+        worker.start()
     try:
         uvicorn.run("backend.app:app", host="127.0.0.1", port=4173, access_log=False)
     finally:
         stop.set()
-        worker.join(timeout=3)
+        for worker in workers:
+            worker.join(timeout=1)

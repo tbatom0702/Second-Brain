@@ -54,6 +54,8 @@ def check():
                 check_knowledge(client,n)
                 from .check_review import check_review
                 check_review(client,connect)
+                from .check_voice import check_voice
+                check_voice(client,connect)
             backup(name).unlink()
             print("隔离库接口和备份恢复校验完成")
 

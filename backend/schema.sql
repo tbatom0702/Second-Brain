@@ -51,3 +51,18 @@ CREATE TABLE IF NOT EXISTS review_runs (
 CREATE INDEX IF NOT EXISTS review_recent ON review_runs(started DESC);
 CREATE INDEX IF NOT EXISTS review_due ON review_tasks(due) WHERE due IS NOT NULL;
 GRANT SELECT,INSERT,UPDATE ON review_tasks,review_runs TO brain_web;
+CREATE TABLE IF NOT EXISTS voice_config (
+ id int PRIMARY KEY CHECK(id=1), binding bytea, session uuid,
+ sync_cursor text NOT NULL DEFAULT '', asr_key bytea, auto_asr boolean NOT NULL DEFAULT false,
+ status text NOT NULL DEFAULT '未连接', synced timestamptz
+);
+INSERT INTO voice_config(id) VALUES(1) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS voice_items (
+ note_id uuid PRIMARY KEY REFERENCES notes(id), event text NOT NULL UNIQUE,
+ received timestamptz DEFAULT now(), origin text NOT NULL, raw_digest text REFERENCES attachments(digest),
+ raw_name text NOT NULL, transcript text NOT NULL, engine text NOT NULL, state text NOT NULL,
+ error text NOT NULL DEFAULT '', original_at bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS voice_recent ON voice_items(received DESC);
+GRANT SELECT,UPDATE ON voice_config TO brain_web;
+GRANT SELECT,INSERT,UPDATE ON voice_items TO brain_web;

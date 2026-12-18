@@ -249,4 +249,6 @@ from .ai import router
 app.include_router(router)
 from .review import router as review_router
 app.include_router(review_router)
+from .voice import router as voice_router
+app.include_router(voice_router)
 app.mount("/", StaticFiles(directory=ROOT / "dist", html=True))

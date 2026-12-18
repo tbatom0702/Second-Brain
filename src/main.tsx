@@ -10,6 +10,7 @@ import remarkGfm from "remark-gfm";
 import "./editor.css";
 const Writer = lazy(() => import("./Writer"));
 const Reviews = lazy(() => import("./Reviews"));
+const Voice = lazy(() => import("./Voice"));
 import { Manager } from "./AI";
 import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
@@ -44,6 +45,7 @@ import {
   Layers3,
   Sparkles,
   CalendarClock,
+  Mic,
   ChevronRight,
   FileImage,
   Headphones,
@@ -84,7 +86,7 @@ function Preview({ file }: { file: NonNullable<Entry["file"]> }) {
       active = true;
     set("");
     const media =
-      /^(image\/(png|jpeg|webp)|audio\/(wav|mpeg|mp4|x-wav)|application\/pdf)$/.test(
+      /^(image\/(png|jpeg|webp)|audio\/(wav|mpeg|mp4|x-wav|ogg|webm)|application\/pdf)$/.test(
         file.type,
       )
         ? file.type
@@ -562,6 +564,10 @@ function App({ initial }: { initial: Library }) {
             />
           </nav>
           <footer>
+            <button className="aiSettings" onClick={() => open("语音收件箱")}>
+              <Mic />
+              语音收件箱
+            </button>
             <button className="aiSettings" onClick={() => open("复盘中心")}>
               <CalendarClock />
               复盘中心
@@ -1024,13 +1030,15 @@ function App({ initial }: { initial: Library }) {
                   ? "批量整理"
                   : modal === "模型"
                     ? "AI 管理中心"
-                    : modal === "复盘中心" || modal === "复盘来源"
-                      ? "复盘中心"
-                      : modal === "存储"
-                        ? "本地资料"
-                        : modal === "历史"
-                          ? "历史版本"
-                          : item.folder || "未分类"}
+                    : modal === "语音收件箱"
+                      ? modal
+                      : modal === "复盘中心" || modal === "复盘来源"
+                        ? "复盘中心"
+                        : modal === "存储"
+                          ? "本地资料"
+                          : modal === "历史"
+                            ? "历史版本"
+                            : item.folder || "未分类"}
             </strong>
             <button
               disabled={busy}
@@ -1044,6 +1052,18 @@ function App({ initial }: { initial: Library }) {
           </div>
         )}
         {error && <p role="alert">{error}</p>}
+        {modal === "语音收件箱" && (
+          <Suspense fallback={<p>加载收件箱…</p>}>
+            <Voice
+              commit={set}
+              read={(n) => {
+                open();
+                nav(0);
+                read(n);
+              }}
+            />
+          </Suspense>
+        )}
         {(modal === "复盘中心" || modal === "复盘来源") && (
           <Suspense fallback={<p>加载复盘中心…</p>}>
             <Reviews

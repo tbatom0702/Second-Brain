@@ -45,7 +45,11 @@ function classify(answer: string) {
   const tags = parseTags(data.tags.join(","));
   if (!tags.length || tags.length > 5 || tags.some((t) => t.length > 40))
     throw Error("标签格式异常，请重试");
-  return { tags, folder: data.folder.trim() };
+  return {
+    tags,
+    folder: data.folder.trim(),
+    title: typeof data.title === "string" ? data.title.trim().slice(0, 80) : "",
+  };
 }
 export function AssistTools(props: Props) {
   const { note, apply, target, blocked } = props;
@@ -140,7 +144,12 @@ function Review({
     [answer, write] = useState(""),
     [done, complete] = useState(false),
     [msg, say] = useState("");
-  const [attrs, setAttrs] = useState<{ tags: string[]; folder: string }>();
+  const [attrs, setAttrs] = useState<{
+    tags: string[];
+    folder: string;
+    title: string;
+  }>();
+  const [rename, setRename] = useState(false);
   const [folder, move] = useState(note.folder);
   const changes = useMemo(() => {
     if (done && target.text && task !== "解释")
@@ -187,6 +196,7 @@ function Review({
     write("");
     complete(false);
     setAttrs(undefined);
+    setRename(false);
     try {
       if (grant) {
         await request("/permission", {
@@ -324,6 +334,18 @@ function Review({
           ) : attrs ? (
             <section className="proposal">
               <small>推荐分类 · {attrs.folder}</small>
+              {attrs.title && (
+                <label>
+                  {apply && (
+                    <input
+                      type="checkbox"
+                      checked={rename}
+                      onChange={(e) => setRename(e.target.checked)}
+                    />
+                  )}
+                  建议标题 · {attrs.title}
+                </label>
+              )}
               <p>{attrs.tags.map((t) => "#" + t).join("　")}</p>
               {apply && (
                 <>
@@ -421,7 +443,13 @@ function Review({
                           target,
                           task,
                           answer.trim(),
-                          attrs ? { folder, tags: merged } : undefined,
+                          attrs
+                            ? {
+                                folder,
+                                tags: merged,
+                                ...(rename ? { title: attrs.title } : {}),
+                              }
+                            : undefined,
                         );
                         close();
                       } catch (e) {
