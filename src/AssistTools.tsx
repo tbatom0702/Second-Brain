@@ -137,7 +137,7 @@ function Review({
   const [choice, choose] = useState(localStorage.getItem("aiModel"));
   const models = config?.models.filter((m) => m.enabled) || [];
   const model = models.find((m) =>
-    choice !== null ? m.id === choice : m.provider === "qwen3-8-27b",
+    choice !== null ? m.id === choice : m.id === config?.active,
   );
   const [plan, preview] = useState<Plan>();
   const [busy, lock] = useState(false),
@@ -164,8 +164,8 @@ function Review({
         : blocked
           ? "请先保存笔记，再使用 AI。"
           : note.privacy === 3 ||
-              (note.privacy === 2 && model?.provider !== "qwen3-8-27b")
-            ? "P2 仅允许手动授权局域网 Qwen，P3 禁止发送。"
+              (note.privacy === 2 && model?.id !== config?.active)
+            ? "P2 仅允许手动授权默认局域网模型，P3 禁止发送。"
             : target.text.length > 6000
               ? "选段过长，请缩短到 6000 字符以内。"
               : "";

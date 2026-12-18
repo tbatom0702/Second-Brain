@@ -16,6 +16,8 @@ def check_review(client, connect):
         return client.get(base).json()["runs"]
     mid = client.post("/api/ai/models",json=dict(provider=ai.LAN_PROVIDER,model="Qwen3.8-27B",
         currency="CNY",enabled=True)).json()["id"]
+    with connect() as db:
+        db.execute("UPDATE ai_gateway SET active=%s",(mid,))
     docs = client.get("/api/library").json()["entries"]
     public = next(n for n in docs if n.get("privacy",1)<2)
     def grant(value):

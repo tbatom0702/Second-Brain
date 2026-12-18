@@ -127,7 +127,7 @@ function Editor({
   const [s, set] = useState<Spec>(
     task?.spec ?? {
       name: source ? ("深度分析 · " + source.title).slice(0, 80) : "每周复盘",
-      model: options.find((m) => m.provider === "qwen3-8-27b")?.id || "",
+      model: options.find((m) => m.id === config.active)?.id || "",
       period: "weekly",
       day: 7,
       clock: "20:00",
@@ -140,7 +140,7 @@ function Editor({
         config.allowed.includes(source.id) &&
         (!config.grants[source.id] ||
           config.grants[source.id] ===
-            options.find((m) => m.provider === "qwen3-8-27b")?.id)
+            options.find((m) => m.id === config.active)?.id)
           ? [source.id]
           : [],
     },
@@ -293,7 +293,7 @@ function Editor({
       <small>
         当前模型有 {eligible.length}{" "}
         篇可用正文。全部已授权范围会跳过复盘归档，避免重复提炼。P2
-        仅限手动授权的局域网 Qwen。
+        仅限手动授权的默认局域网模型。
       </small>
       <label>
         <input

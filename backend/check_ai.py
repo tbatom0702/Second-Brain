@@ -64,7 +64,7 @@ def check_ai(client, connect, n):
                 yield 'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50}}'
                 yield "data: [DONE]"
         yield Response()
-    with patch("backend.ai.httpx.stream",fake):
+    with patch("backend.gateway.httpx.stream",fake):
         result=[json.loads(x) for x in post("/chat",**query).text.splitlines()]
         assert result[0]["text"]=="回答" and result[1]["text"]=="[1]"
         assert float(result[2]["cost"])==0.0006

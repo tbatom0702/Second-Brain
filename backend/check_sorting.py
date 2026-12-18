@@ -22,7 +22,7 @@ def check_sorting(client,connect):
     copy=dict(n,id=str(uuid4()),title="另一个来源",privacy=3)
     save(copy)
     target=sorting.targets(lib()["folders"])[0]
-    result=dict(title="流程检查",body="建议核对",quote=n["body"],tags=["流程"],folder=target,level=2,reason="会议")
+    result=dict(title="流程检查",body="建议核对",source_line=1,tags=["流程"],folder=target,level=2,reason="会议")
     path=api+"/"+n["id"]
     def fake(m,messages,kind):
         assert m["provider"]==ai.LAN_PROVIDER and copy["title"] not in str(messages)
@@ -36,6 +36,7 @@ def check_sorting(client,connect):
         assert client.post(api+"/"+copy["id"]+"/generate").status_code==403
         d=client.get(path).json()
         assert "matches" in d,client.get(api).json()
+        assert d["card"]["quote"]==n["body"]
         assert d["matches"][0]["exact"] and d["matches"][0]["id"]==copy["id"]
         payload=dict(**result,token=d["token"])
         def archive(**kw):

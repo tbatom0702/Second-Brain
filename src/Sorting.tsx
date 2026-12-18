@@ -1,3 +1,4 @@
+import { defaultModel } from "./AI";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, FolderTree, RefreshCw } from "lucide-react";
 import { levels, load, parseTags, type Library, type Entry } from "./data";
@@ -129,16 +130,19 @@ export default function Sorting({
     else say("资料已移除或不在当前列表，请刷新。");
   };
   function generate() {
-    if (
-      !note ||
-      !confirm(
-        "将本篇标题、正文及系统候选目录发送给局域网 Qwen3.8-27B 生成分类建议。重新生成会替换旧建议，是否继续？",
-      )
-    )
-      return;
+    if (!note) return;
     void act(async () => {
+      const m = await defaultModel();
+      if (
+        !confirm(
+          "将本篇标题、正文及系统候选目录发送给 " +
+            m.model +
+            " 生成分类建议。重新生成会替换旧建议，是否继续？",
+        )
+      )
+        return;
       show(undefined);
-      await api("/" + id + "/generate", {});
+      await api("/" + id + "/generate?version=" + m.version, {});
       await refresh(id);
     });
   }
@@ -175,7 +179,7 @@ export default function Sorting({
               </button>
             </p>
           ) : job?.state === "running" ? (
-            <p>局域网 Qwen 正在分析，可关闭窗口后再查看。</p>
+            <p>默认局域网模型 正在分析，可关闭窗口后再查看。</p>
           ) : detail ? (
             <form
               key={detail.token}
@@ -334,7 +338,7 @@ export default function Sorting({
                   生成分类建议
                 </button>
                 <p>
-                  仅使用局域网 Qwen，最多 24,000 字符。P2 需逐篇授权，P3
+                  仅使用默认局域网模型，最多 24,000 字符。P2 需逐篇授权，P3
                   禁止发送。
                 </p>
               </>
@@ -348,7 +352,7 @@ export default function Sorting({
             <div>
               <strong>{pending} 篇待审核</strong>
               <p>
-                新入库的 P0、P1 原始资料有正文后，由已授权的局域网 Qwen
+                新入库的 P0、P1 原始资料有正文后，由已授权的默认局域网模型
                 生成建议。确认后新建卡片并回链原文。
               </p>
               <label>

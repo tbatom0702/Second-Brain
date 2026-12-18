@@ -9,6 +9,7 @@ import {
 import "./discovery.css";
 
 type Node = {
+  readable: boolean;
   id: string;
   title: string;
   privacy: number;
@@ -16,9 +17,10 @@ type Node = {
   size: number;
 };
 type Edge = { a: string; b: string; kind: string; label: string };
-type Graph = { nodes: Node[]; edges: Edge[] };
+type Graph = { model?: string | null; nodes: Node[]; edges: Edge[] };
 type Source = { id: string; line: number; title: string; text: string };
 type Plan = {
+  model: string;
   sources: Source[];
   total: number;
   partial: boolean;
@@ -106,11 +108,14 @@ export default function Discovery({
       const popular = [...g.nodes].sort(
         (a, b) => (degree.get(b.id) || 0) - (degree.get(a.id) || 0),
       )[0];
+      if (!g.model) toggle(true);
       if (!g.nodes.some((n) => n.id === key)) {
         if (key) warn("当前文档无可用正文或未授权，已切换到可读资料。");
         center(popular?.id || "");
       }
-      select(ids.filter((id) => g.nodes.some((n) => n.id === id)));
+      select(
+        ids.filter((id) => g.nodes.some((n) => n.id === id && n.readable)),
+      );
     });
   }
   useEffect(refresh, []);
@@ -118,7 +123,7 @@ export default function Discovery({
     void act("打开来源", () => read(id, line, quote));
   }
   function run() {
-    void act(plan ? "Qwen 正在核对原文…" : "正在准备片段…", async () => {
+    void act(plan ? "模型正在核对原文…" : "正在准备片段…", async () => {
       const q = { question, ids };
       if (!plan) {
         result(undefined);
@@ -134,11 +139,23 @@ export default function Discovery({
     });
   }
   function pair(other?: string) {
+    if (
+      !current?.readable ||
+      (other && !nodes.find((n) => n.id === other)?.readable)
+    ) {
+      warn("此资料仅供本机浏览，无法发送给默认模型");
+      return;
+    }
     reset();
     write(compare);
     select([
       key,
-      ...(other ? [other] : neighbors.slice(0, 5).map((e) => e.other)),
+      ...(other
+        ? [other]
+        : neighbors
+            .filter((e) => nodes.find((n) => n.id === e.other)?.readable)
+            .slice(0, 5)
+            .map((e) => e.other)),
     ]);
     toggle(false);
   }
@@ -155,11 +172,21 @@ export default function Discovery({
           知识图谱
         </button>
         <span className="spacer" />
-        <small>{nodes.length} 篇可读</small>
+        <small>{nodes.length} 篇本机资料</small>
         <button title="刷新资料与图谱" onClick={refresh}>
           <RefreshCw />
         </button>
       </div>
+      {!busy && (
+        <small>
+          {graph.model
+            ? graph.model +
+              " · " +
+              nodes.filter((n) => n.readable).length +
+              " 篇可检索"
+            : "未启用默认局域网模型，仍可浏览本机图谱。"}
+        </small>
+      )}
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">{busy}</p>}
       {map ? (
@@ -310,8 +337,10 @@ export default function Discovery({
               </div>
               <div className="discoverList">
                 {nodes
-                  .filter((n) =>
-                    n.title.toLowerCase().includes(filter.toLowerCase()),
+                  .filter(
+                    (n) =>
+                      n.readable &&
+                      n.title.toLowerCase().includes(filter.toLowerCase()),
                   )
                   .map((n) => (
                     <label key={n.id}>
@@ -353,17 +382,17 @@ export default function Discovery({
                 </button>
               )}
               <button
-                disabled={!nodes.length || !question.trim()}
+                disabled={!nodes.some((n) => n.readable) || !question.trim()}
                 className="primary"
               >
-                {plan ? "确认发送给 Qwen" : "预览检索范围"}
+                {plan ? "确认发送给模型" : "预览检索范围"}
               </button>
             </div>
           </form>
           {plan ? (
             <>
               <p>
-                局域网 Qwen3.8-27B ·{" "}
+                局域网 {plan.model} ·{" "}
                 {new Set(plan.sources.map((s) => s.id)).size} / {plan.total} 篇
                 · {plan.sources.length} 个片段
               </p>
@@ -427,7 +456,7 @@ export default function Discovery({
             <div className="discoverHint">
               <ScanText />
               <p>
-                按含义检索，不必记住原文措辞。先在本机预览，再交给局域网 Qwen
+                按含义检索，不必记住原文措辞。先在本机预览，再交给默认局域网模型
                 判断相关性。
               </p>
               <small>

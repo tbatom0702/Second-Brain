@@ -7,26 +7,23 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID, uuid4
 
-import httpx
 import win32crypt
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, SecretStr
 from .db import connect
+from . import gateway
+from .gateway import LAN_PROVIDER, ENDPOINTS, packet
 
 router = APIRouter(prefix="/api/ai")
-LAN_PROVIDER = "qwen3-8-27b"
-ENDPOINTS = {
-    LAN_PROVIDER: "http://10.10.60.20:8877/v1/chat/completions",
-    "OpenAI": "https://api.openai.com/v1/chat/completions",
-    "DeepSeek": "https://api.deepseek.com/chat/completions",
-    "通义千问（北京）": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-}
 SIGNING_KEY = secrets.token_bytes(32)
 
 
 class Model(BaseModel):
+    endpoint:str|None=None
+    vision:bool=False
+    structured:bool=False
     id: UUID | None = None
     provider: str
     model: str = Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,128}$")
@@ -41,7 +38,9 @@ class Model(BaseModel):
 def overview():
     with connect() as db:
         cur=db.cursor(row_factory=dict_row)
-        models=cur.execute("SELECT id,provider,model,currency,input_rate,output_rate,enabled FROM ai_models ORDER BY provider,model").fetchall()
+        models=cur.execute("""SELECT id,provider,model,currency,input_rate,output_rate,enabled,endpoint,
+            vision,structured,version,coalesce(tested=version,false) AS tested FROM ai_models ORDER BY provider,model""").fetchall()
+        active=db.execute("SELECT active FROM ai_gateway").fetchone()[0]
         usage=cur.execute("""SELECT provider,model,currency,count(*) calls,
             count(*) FILTER (WHERE cost IS NULL) unpriced,
             count(*) FILTER (WHERE status!='ok') incomplete,
@@ -50,7 +49,8 @@ def overview():
         grants={str(i):str(m) if m else None for i,m in db.execute("SELECT * FROM ai_access")}
         overrides={str(i):str(m) if m else "all" for i,m in db.execute("SELECT note_id,model_id FROM ai_allowed")}
         overrides.update({str(i):"none" for i, in db.execute("SELECT note_id FROM ai_denied")})
-        return dict(models=models,usage=usage,allowed=list(grants),grants=grants,providers=ENDPOINTS,
+        return dict(models=models,usage=usage,allowed=list(grants),grants=grants,active=active,
+            providers={**ENDPOINTS,gateway.COMPAT:"OpenAI 兼容 · 局域网 IPv4"},
             overrides=overrides,folders=db.execute("SELECT folders FROM library").fetchone()[0],
             policies=dict(db.execute("SELECT folder,mode FROM ai_folder_policy").fetchall()))
 
@@ -73,12 +73,13 @@ def folder_policy(p:FolderPolicy):
 
 @router.post("/models")
 def configure(m:Model):
-    if m.provider not in ENDPOINTS:
+    if m.provider not in ENDPOINTS and m.provider!=gateway.COMPAT:
         raise HTTPException(400,"不支持的供应商")
+    address=gateway.normalize(m.endpoint) if m.provider==gateway.COMPAT else None
     with connect() as db:
         db.execute("LOCK TABLE ai_models IN SHARE ROW EXCLUSIVE MODE")
-        existing=db.execute("SELECT provider,secret,model FROM ai_models WHERE id=%s",(m.id,)).fetchone()
-        if existing and (existing[0],existing[2])!=(m.provider,m.model):
+        existing=db.execute("SELECT provider,secret,model,endpoint FROM ai_models WHERE id=%s",(m.id,)).fetchone()
+        if existing and (existing[0],existing[2],existing[3])!=(m.provider,m.model,address):
             raise HTTPException(409,"请新建模型，禁止将已有授权转给其他模型")
         if m.id and not existing:
             raise HTTPException(404,"配置已删除")
@@ -90,7 +91,11 @@ def configure(m:Model):
             if key or m.model != "Qwen3.8-27B":
                 raise HTTPException(400,"此局域网配置仅允许指定模型，禁止传入密钥")
             encrypted=b""
+        elif address and not key:
+            encrypted=existing[1] if existing else b""
         elif key:
+            if address and not address.startswith("https://"):
+                raise HTTPException(422,"局域网明文接口不能配置密钥，请使用 HTTPS")
             if not re.fullmatch(r"[!-~]{6,4096}",key):
                 raise HTTPException(400,"密钥格式异常")
             encrypted=win32crypt.CryptProtectData(key.encode(),"第二大脑",m.provider.encode(),None,None,1)
@@ -99,17 +104,21 @@ def configure(m:Model):
         else:
             raise HTTPException(400,"请填写该供应商的 API 密钥")
         ident=m.id or uuid4()
-        db.execute("""INSERT INTO ai_models VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        db.execute("""INSERT INTO ai_models(id,provider,model,secret,currency,input_rate,output_rate,enabled,version,endpoint,vision,structured)
+         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
          ON CONFLICT(id) DO UPDATE SET provider=excluded.provider,model=excluded.model,secret=excluded.secret,
          currency=excluded.currency,input_rate=excluded.input_rate,output_rate=excluded.output_rate,
-         enabled=excluded.enabled,version=excluded.version""",
-         (ident,m.provider,m.model,encrypted,m.currency,m.input_rate,m.output_rate,m.enabled,uuid4()))
+         enabled=excluded.enabled,version=excluded.version,vision=excluded.vision,structured=excluded.structured""",
+         (ident,m.provider,m.model,encrypted,m.currency,m.input_rate,m.output_rate,m.enabled,uuid4(),
+          address,m.provider==LAN_PROVIDER or bool(address and m.vision),m.provider==LAN_PROVIDER or bool(address and m.structured)))
         return {"id":ident}
 
 
 @router.delete("/models/{ident}")
 def remove(ident:UUID):
     with connect() as db:
+        db.execute("""INSERT INTO ai_denied(note_id) SELECT note_id FROM ai_allowed WHERE model_id=%s
+            ON CONFLICT DO NOTHING""",(ident,))
         db.execute("DELETE FROM ai_models WHERE id=%s",(ident,))
     return {"ok":True}
 
@@ -139,7 +148,7 @@ def permission(p:Approval):
             else:
                 db.execute("INSERT INTO ai_allowed(note_id,approved_at,model_id) VALUES (%s,%s,%s)",(p.id,p.at,p.model_id))
                 if not db.execute("SELECT 1 FROM ai_access WHERE note_id=%s",(p.id,)).fetchone():
-                    raise HTTPException(403,"请检查目录权限。P2 仅可手动授权已启用的局域网 Qwen，P3 禁止发送")
+                    raise HTTPException(403,"请检查目录权限。P2 仅可手动授权已启用的默认局域网模型，P3 禁止发送")
     return {"ok":True}
 
 
@@ -149,6 +158,24 @@ def model(ident):
     if not m or not m["enabled"]:
         raise HTTPException(403,"请先在管理中心启用模型")
     return m
+
+
+class Switch(BaseModel):
+    id:UUID
+    version:UUID
+    confirmed:bool=False
+
+
+@router.post("/default")
+def switch(p:Switch):
+    with connect() as db:
+        db.execute("SELECT revision FROM library FOR UPDATE")
+        row=db.execute("""SELECT provider FROM ai_models WHERE id=%s AND version=%s
+            AND tested=version AND enabled FOR UPDATE""",(p.id,p.version)).fetchone()
+        if not p.confirmed or not row or row[0] not in gateway.LOCAL:
+            raise HTTPException(409,"请先启用并测试当前版本的局域网模型，再确认切换")
+        db.execute("UPDATE ai_gateway SET active=%s",(p.id,))
+    return {"ok":True}
 
 
 class Query(BaseModel):
@@ -249,79 +276,23 @@ def preview(q:Query):
     return prepare(q)[1]
 
 
-def packet(**values):
-    return json.dumps(values,ensure_ascii=False)+"\n"
-
-
 def generate(m,messages,kind):
-    ident=uuid4()
-    provider=m["provider"]
-    with connect() as db:
-        db.execute("""INSERT INTO ai_usage(id,provider,model,currency,kind,status)
-                    VALUES (%s,%s,%s,%s,%s,'pending')""",(ident,provider,m["model"],m["currency"],kind))
-    status="interrupted"
-    incoming=outgoing=cost=None
-    error="响应中断，请检查模型及网络"
-    try:
-        try:
-            headers={}
-            if provider != LAN_PROVIDER:
-                key=win32crypt.CryptUnprotectData(m["secret"],provider.encode(),None,None,1)[1].decode()
-                headers["Authorization"]="Bearer "+key
-        except Exception:
-            raise ValueError("密钥不可用")
-        body=dict(model=m["model"],messages=messages,stream=True,stream_options={"include_usage":True})
-        if provider==LAN_PROVIDER and kind=="discovery":
-            from .discovery import FORMAT
-            body.update(response_format=FORMAT,temperature=0,chat_template_kwargs={"enable_thinking":False})
-        if provider=="OpenAI":
-            body["store"]=False
-        received=False
-        with httpx.stream("POST",ENDPOINTS[provider],headers=headers,
-                          json=body,timeout=90,follow_redirects=False,trust_env=False) as response:
-            if response.status_code!=200:
-                error=f"供应商返回 HTTP {response.status_code}，请检查密钥、模型权限或余额"
-                raise ValueError()
-            for line in response.iter_lines():
-                if not line.startswith("data:"): continue
-                raw=line[5:].strip()
-                if raw=="[DONE]":
-                    if received: status="ok"
-                    break
-                chunk=json.loads(raw)
-                if chunk.get("error"): raise ValueError()
-                usage=chunk.get("usage") or {}
-                if isinstance(usage.get("prompt_tokens"),int) and isinstance(usage.get("completion_tokens"),int):
-                    incoming,outgoing=usage["prompt_tokens"],usage["completion_tokens"]
-                    if m["input_rate"] is not None and m["output_rate"] is not None:
-                        cost=(incoming*m["input_rate"]+outgoing*m["output_rate"])/1000000
-                for choice in chunk.get("choices",[]):
-                    if choice.get("finish_reason") in ("length","content_filter"):
-                        error="输出被截断或过滤，请缩短输入再试"
-                        raise ValueError()
-                    text=choice.get("delta",{}).get("content")
-                    if text:
-                        received=True
-                        yield packet(text=text)
-    except Exception:
-        status="failed"
-    finally:
-        with connect() as db:
-            db.execute("UPDATE ai_usage SET status=%s,tokens_in=%s,tokens_out=%s,cost=%s WHERE id=%s",
-                       (status,incoming,outgoing,cost,ident))
-    if status=="ok":
-        yield packet(done=True,input=incoming,output=outgoing,cost=str(cost) if cost is not None else None,currency=m["currency"])
-    else:
-        yield packet(error=error)
+    return gateway.generate(connect,m,messages,kind)
 
 
 @router.post("/test/{ident}")
 def test_model(ident:UUID):
     last=None
-    for line in generate(model(ident),[dict(role="user",content="Reply only OK.")],"test"):
+    target=model(ident)
+    for line in generate(target,[dict(role="user",content="Reply only OK.")],"test"):
         last=json.loads(line)
     if not last or not last.get("done"):
+        with connect() as db:
+            db.execute("UPDATE ai_models SET tested=NULL WHERE id=%s AND version=%s",(ident,target["version"]))
         raise HTTPException(502,last.get("error") if last else "未收到响应")
+    with connect() as db:
+        if not db.execute("UPDATE ai_models SET tested=version WHERE id=%s AND version=%s",(ident,target["version"])).rowcount:
+            raise HTTPException(409,"配置已变化，请重新测试")
     return last
 
 

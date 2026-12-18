@@ -38,7 +38,7 @@ def check_voice(client, connect):
         assert items()[0]["state"]=="queued"
         response=Mock()
         response.json.return_value={"text":"这是测试"}
-        with patch("backend.voice.httpx.post",return_value=response):
+        with patch("backend.gateway.httpx.post",return_value=response):
             voice.process()
         assert items()[0]["transcript"]=="这是测试"
         lib=client.get("/api/library").json()

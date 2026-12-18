@@ -4,6 +4,11 @@ import type { Entry } from "./data";
 import Markdown from "react-markdown";
 
 type Model = {
+  endpoint: string | null;
+  vision: boolean;
+  structured: boolean;
+  version: string;
+  tested: boolean;
   id: string;
   provider: string;
   model: string;
@@ -21,6 +26,7 @@ type Usage = Model & {
   cost: number | null;
 };
 type Config = {
+  active: string | null;
   folders: string[];
   policies: Record<string, string>;
   overrides: Record<string, string>;
@@ -80,6 +86,13 @@ export async function request(
 export async function configuration(): Promise<Config> {
   return (await request("")).json();
 }
+export async function defaultModel() {
+  const c = await configuration();
+  const m = c.models.find((m) => m.id === c.active && m.enabled);
+  if (!m) throw Error("请在 AI 管理中心启用默认局域网模型");
+  return m;
+}
+const compatible = "局域网兼容接口";
 export function Manager({
   entries,
   changed,
@@ -95,6 +108,7 @@ export function Manager({
     [msg, say] = useState(""),
     [busy, lock] = useState(false),
     [query, filter] = useState("");
+  const active = data?.models.find((m) => m.id === data.active);
   useEffect(() => {
     configuration()
       .then(set)
@@ -143,6 +157,21 @@ export function Manager({
         tab === "模型配置" &&
         (edit === undefined ? (
           <>
+            <section className="gatewayInfo">
+              <strong>
+                默认局域网模型 · {active?.model || "未设置"}
+                {active && !active.enabled ? "（已停用）" : ""}
+              </strong>
+              <small>
+                {active?.endpoint || data.providers[active?.provider || ""]}
+              </small>
+              <p>
+                自动分类、语义检索和图片理解使用此模型。断开时停止调用，保留本机图谱。已有复盘任务、明确指定的对话模型和单篇授权不随默认模型切换。
+              </p>
+              <small>
+                切换流程　添加并启用局域网模型 → 测试连接 → 设为默认
+              </small>
+            </section>
             <div className="aiRow">
               <small>每个模型单独配置，密钥由当前 Windows 用户加密保存。</small>
               <button
@@ -170,8 +199,43 @@ export function Manager({
                   <strong>{m.model}</strong>
                   <small>
                     {m.provider} · {m.enabled ? "已启用" : "已停用"}
+                    {m.id === data.active ? " · 当前默认" : ""}
+                    {m.tested ? " · 连接已验证" : ""}
                   </small>
+                  {m.endpoint && <small>{m.endpoint}</small>}
+                  {(m.endpoint || m.provider === "qwen3-8-27b") && (
+                    <small>
+                      文本{m.vision ? " · 图片理解" : ""}
+                      {m.structured ? " · 结构化输出" : ""}
+                    </small>
+                  )}
                 </div>
+                {(m.endpoint || m.provider === "qwen3-8-27b") &&
+                  m.id !== data.active && (
+                    <button
+                      disabled={busy || !m.enabled || !m.tested}
+                      title="请先启用并测试连接"
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "将 " +
+                              m.model +
+                              "（" +
+                              (m.endpoint || data.providers[m.provider]) +
+                              "）设为默认局域网模型？它将获得继承默认规则的 P0、P1 资料读取权限，并承接自动分类和语义检索。已有单篇授权不会转移。" +
+                              (!m.vision ? "此模型未启用图片理解。" : ""),
+                          )
+                        )
+                          void act(
+                            "/default",
+                            { id: m.id, version: m.version, confirmed: true },
+                            "默认模型已切换",
+                          );
+                      }}
+                    >
+                      设为默认
+                    </button>
+                  )}
                 <button
                   disabled={busy || !m.enabled}
                   onClick={() =>
@@ -198,7 +262,7 @@ export function Manager({
                   disabled={busy}
                   onClick={() =>
                     confirm(
-                      "删除此模型及本机密钥？用量记录和已有备份会保留。",
+                      "删除此模型及本机密钥？绑定它的单篇授权将改为禁止，已有任务需重新配置。用量记录和备份会保留。",
                     ) &&
                     act("/models/" + m.id, undefined, "已删除模型", "DELETE")
                   }
@@ -219,6 +283,9 @@ export function Manager({
                 {
                   id: edit?.id,
                   provider,
+                  endpoint: f.get("endpoint") || null,
+                  vision: f.has("vision"),
+                  structured: f.has("structured"),
                   model: String(f.get("model")).trim(),
                   key: f.get("secret") || null,
                   currency: f.get("currency"),
@@ -243,13 +310,49 @@ export function Manager({
               </select>
             </label>
             <small>{data.providers[provider]}</small>
+            {provider === compatible && (
+              <>
+                <label>
+                  接口地址{" "}
+                  <input
+                    name="endpoint"
+                    required
+                    readOnly={!!edit}
+                    defaultValue={edit?.endpoint || ""}
+                    placeholder="http://192.168.1.20:8000/v1"
+                  />
+                </label>
+                <small>
+                  仅支持私网 IPv4、明确端口和 /v1。服务需支持流式 Chat
+                  Completions。地址或模型 ID 变化时请新增配置。HTTP 为明文，仅
+                  HTTPS 可配置密钥。
+                </small>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="vision"
+                    defaultChecked={edit?.vision}
+                  />{" "}
+                  支持图片理解
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="structured"
+                    defaultChecked={edit?.structured}
+                  />{" "}
+                  支持 JSON Schema 结构化输出
+                </label>
+                <small>连接测试只检查文本响应，请按服务实际能力勾选。</small>
+              </>
+            )}
             <label>
               模型 ID
               <input
                 required
                 name="model"
                 key={provider}
-                readOnly={provider === "qwen3-8-27b"}
+                readOnly={!!edit || provider === "qwen3-8-27b"}
                 defaultValue={
                   provider === "qwen3-8-27b" ? "Qwen3.8-27B" : edit?.model
                 }
@@ -262,7 +365,7 @@ export function Manager({
               <label>
                 API 密钥
                 <input
-                  required={!edit}
+                  required={!edit && provider !== compatible}
                   name="secret"
                   type="password"
                   autoComplete="new-password"
@@ -326,15 +429,14 @@ export function Manager({
         ))}
       {data && tab === "外发权限" && (
         <>
-          <h3>可信模型 · 局域网 Qwen3.8-27B</h3>
+          <h3>默认局域网模型 · {active?.model || "未设置"}</h3>
           <small>
-            10.10.60.20:8877 ·{" "}
-            {data.models.some((m) => m.provider === "qwen3-8-27b" && m.enabled)
-              ? "已启用"
-              : "未启用"}
+            {active?.endpoint || data.providers[active?.provider || ""]} ·{" "}
+            {active?.enabled ? "已启用" : "未启用"}
           </small>
           <p>
-            P0、P1 默认允许局域网 Qwen，云端须逐篇授权。P2 仅可逐篇授权 Qwen，P3
+            P0、P1 默认允许当前局域网模型，云端须逐篇授权。P2
+            仅可逐篇授权默认局域网模型，P3
             始终禁止。手动授权在编辑或移动后失效，单篇禁止持续生效。
           </p>
           <h3>目录规则</h3>
@@ -433,7 +535,9 @@ export function Manager({
                   {data.models
                     .filter(
                       (m) =>
-                        (n.privacy ?? 1) < 2 || m.provider === "qwen3-8-27b",
+                        (n.privacy ?? 1) < 2 ||
+                        m.id === data.active ||
+                        m.id === data.overrides[n.id],
                     )
                     .map((m) => (
                       <option key={m.id} value={m.id}>

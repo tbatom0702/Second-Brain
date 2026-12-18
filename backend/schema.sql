@@ -39,6 +39,23 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 GRANT SELECT,INSERT,UPDATE,DELETE ON ai_models,ai_allowed TO brain_web;
 GRANT SELECT,INSERT,UPDATE ON ai_usage TO brain_web;
 ALTER TABLE ai_allowed ADD COLUMN IF NOT EXISTS model_id uuid REFERENCES ai_models(id) ON DELETE CASCADE;
+ALTER TABLE ai_models ADD COLUMN IF NOT EXISTS endpoint text;
+ALTER TABLE ai_models ADD COLUMN IF NOT EXISTS vision boolean NOT NULL DEFAULT false;
+ALTER TABLE ai_models ADD COLUMN IF NOT EXISTS structured boolean NOT NULL DEFAULT false;
+ALTER TABLE ai_models ADD COLUMN IF NOT EXISTS tested uuid;
+CREATE TABLE IF NOT EXISTS ai_gateway (
+ id int PRIMARY KEY CHECK (id=1), active uuid REFERENCES ai_models(id) ON DELETE SET NULL
+);
+-- 原有局域网配置仅在首次升级时接管，停用或删除后不自动选择其他模型。
+UPDATE ai_models SET vision=true,structured=true WHERE provider='qwen3-8-27b'
+ AND NOT EXISTS (SELECT 1 FROM ai_gateway);
+INSERT INTO ai_gateway VALUES (1,(SELECT id FROM ai_models WHERE provider='qwen3-8-27b'
+ AND model='Qwen3.8-27B')) ON CONFLICT DO NOTHING;
+GRANT SELECT,UPDATE ON ai_gateway TO brain_web;
+CREATE OR REPLACE VIEW ai_default AS
+ SELECT m.id FROM ai_gateway d JOIN ai_models m ON m.id=d.active
+ WHERE m.enabled AND m.provider IN ('qwen3-8-27b','局域网兼容接口');
+GRANT SELECT ON ai_default TO brain_web;
 CREATE TABLE IF NOT EXISTS review_tasks (
  id uuid PRIMARY KEY, spec jsonb NOT NULL, model_version uuid NOT NULL,
  version uuid NOT NULL, due timestamptz, seen jsonb NOT NULL DEFAULT '{}',
@@ -91,7 +108,7 @@ CREATE OR REPLACE VIEW ai_access AS
  SELECT n.id AS note_id, CASE WHEN g.note_id IS NOT NULL THEN g.model_id ELSE lan.id END AS model_id
  FROM notes n
  LEFT JOIN ai_allowed g ON g.note_id=n.id AND g.approved_at=(n.data->>'at')::bigint
- LEFT JOIN ai_models lan ON lan.provider='qwen3-8-27b' AND lan.model='Qwen3.8-27B' AND lan.enabled
+ LEFT JOIN ai_default lan ON true
  LEFT JOIN LATERAL (SELECT mode FROM ai_folder_policy
    WHERE n.data->>'folder'=folder OR starts_with(n.data->>'folder',folder||'/')
    ORDER BY length(folder) DESC LIMIT 1) f ON true

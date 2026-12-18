@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from . import ai
+from .gateway import ACCESS
 from .db import ROOT
 
 router=APIRouter(prefix="/api/parsing")
@@ -186,6 +187,7 @@ def worker(stop):
 
 
 class Vision(BaseModel):
+    version:UUID|None=None
     digest:str
     confirmed:bool=False
 
@@ -195,15 +197,18 @@ def describe(ident:UUID,p:Vision):
     if not p.confirmed:
         raise HTTPException(403,"请先确认发送图片")
     with ai.connect() as db:
-        row=db.execute("""SELECT m.id,a.content,n.data FROM notes n
+        row=db.execute(f"""SELECT m.id,a.content,n.data,m.vision,m.version FROM notes n
             JOIN attachments a ON a.digest=n.attachment
-            JOIN ai_access g ON g.note_id=n.id
-            JOIN ai_models m ON (g.model_id IS NULL OR g.model_id=m.id)
-            WHERE n.id=%s AND n.attachment=%s AND m.provider=%s AND m.enabled
+            {ACCESS}
+            WHERE n.id=%s AND n.attachment=%s
             """,
-            (ident,p.digest,ai.LAN_PROVIDER)).fetchone()
+            (ident,p.digest)).fetchone()
     if not row or kind(row[2])!="image":
-        raise HTTPException(403,"请检查目录与图片权限。P2 需手动授权局域网 Qwen，P3 禁止发送。")
+        raise HTTPException(403,"请检查默认模型与图片权限。P2 需手动授权，P3 禁止发送。")
+    if not row[3]:
+        raise HTTPException(422,"当前默认模型未启用图片理解，不会改用其他模型")
+    if p.version and p.version!=row[4]:
+        raise HTTPException(409,"默认模型已变化，请重新确认")
     from PIL import Image, ImageOps
     try:
         with Image.open(io.BytesIO(row[1])) as image:

@@ -1,3 +1,4 @@
+import { defaultModel } from "./AI";
 import { useEffect, useState } from "react";
 import { ScanText, ChevronRight, ArrowLeft, RefreshCw } from "lucide-react";
 import { load, save, type Library, type Entry } from "./data";
@@ -160,13 +161,24 @@ export default function Parsing({
               <button
                 className="accent"
                 onClick={() =>
-                  confirm(
-                    "把此图的缩放副本发送至局域网 Qwen3.8-27B 生成描述？不会自动写入笔记。",
-                  ) &&
                   act(async () => {
+                    const m = await defaultModel();
+                    if (!m.vision)
+                      throw Error(
+                        "当前默认模型未启用图片理解，不会切换到其他模型",
+                      );
+                    if (
+                      !confirm(
+                        "把此图的缩放副本发送至 " +
+                          m.model +
+                          " 生成描述？不会自动写入笔记。",
+                      )
+                    )
+                      return;
                     say("正在分析图像…");
                     const result = await api("/" + item.id + "/describe", {
                       digest: item.digest,
+                      version: m.version,
                       confirmed: true,
                     });
                     describe(result.text);
@@ -174,7 +186,7 @@ export default function Parsing({
                   })
                 }
               >
-                局域网 Qwen 看图
+                默认局域网模型 看图
               </button>
               {caption && (
                 <>

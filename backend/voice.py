@@ -397,11 +397,8 @@ def process():
         db.execute("UPDATE voice_items SET state='working' WHERE note_id=%s",(ident,))
         db.commit()
         try:
-            r=httpx.post("https://api.openai.com/v1/audio/transcriptions",
-                headers={"Authorization":"Bearer "+reveal(key,b"asr")},data={"model":"gpt-transcribe"},
-                files={"file":(n["file"]["name"],raw,n["file"]["type"])},timeout=120,trust_env=False,follow_redirects=False)
-            r.raise_for_status()
-            text=r.json()["text"].strip()
+            from .gateway import transcribe as recognize
+            text=recognize(reveal(key,b"asr"),n["file"],raw)
             if not text or "\x00" in text:
                 raise ValueError()
         except Exception:

@@ -3,6 +3,22 @@
   justify-content: flex-start;
   gap: 10px;
 }
+.gatewayInfo {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--rail);
+  overflow-wrap: anywhere;
+}
+.gatewayInfo small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.6;
+  margin-top: 5px;
+}
+.gatewayInfo p {
+  font-size: 13px;
+  margin: 8px 0;
+}
 .aiTabs,
 .aiRow,
 .picker,

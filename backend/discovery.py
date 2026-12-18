@@ -10,21 +10,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from . import ai
-from .sorting import ACCESS
+from .gateway import ACCESS, KINDS
 
 router = APIRouter(prefix="/api/discovery")
-
-
-def record(**fields):
-    return dict(type="object",properties=fields,required=list(fields),additionalProperties=False)
-
-
-KINDS=["回答","相似观点","互补观点","潜在矛盾"]
-EVIDENCE=record(i=dict(type="integer"),quote=dict(type="string"))
-FINDING=record(kind=dict(type="string",enum=KINDS),claim=dict(type="string"),
-               evidence=dict(type="array",items=EVIDENCE,minItems=1,maxItems=4))
-FORMAT=dict(type="json_schema",json_schema=dict(name="discovery",strict=True,
-    schema=record(findings=dict(type="array",items=FINDING,maxItems=5))))
 
 
 def terms(text):
@@ -37,7 +25,7 @@ def corpus():
         rows = db.execute(f"""SELECT n.data,m.id,m.version FROM notes n {ACCESS}
             WHERE length(trim(n.data->>'body'))>0 ORDER BY (n.data->>'at')::bigint DESC,n.id""").fetchall()
         if not rows:
-            raise HTTPException(403,"没有 Qwen 可读的正文，请检查模型、解析状态和外发权限")
+            raise HTTPException(403,"没有默认模型可读的正文，请检查模型、解析状态和外发权限")
         return [n for n,_,_ in rows if n["body"].strip()],rows[0][1],rows[0][2]
 
 
@@ -87,8 +75,19 @@ def links(notes):
 
 @router.get("")
 def graph():
-    notes,_,_=corpus()
-    return dict(nodes=[dict(id=n["id"],title=n["title"],folder=n["folder"],privacy=n.get("privacy",1),
+    # 图谱仅使用本机资料。停用模型不移除普通资料，语义请求仍单独核验授权。
+    with ai.connect() as db:
+        available=db.execute("SELECT model FROM ai_models JOIN ai_default USING(id)").fetchone()
+        allowed={str(i) for i, in db.execute(f"SELECT n.id FROM notes n {ACCESS}")}
+        notes=[n for n, in db.execute("""SELECT n.data FROM notes n
+            LEFT JOIN LATERAL (SELECT mode FROM ai_folder_policy
+                WHERE n.data->>'folder'=folder OR starts_with(n.data->>'folder',folder||'/')
+                ORDER BY length(folder) DESC LIMIT 1) f ON true
+            WHERE NOT (n.data->>'trash')::boolean AND coalesce(f.mode,'auto')<>'block'
+            AND NOT EXISTS(SELECT 1 FROM ai_denied d WHERE d.note_id=n.id)
+            ORDER BY (n.data->>'at')::bigint DESC,n.id""")
+            if n["body"].strip() and (n.get("privacy",1)<2 or n["id"] in allowed)]
+    return dict(model=available[0] if available else None,nodes=[dict(id=n["id"],readable=n["id"] in allowed,title=n["title"],folder=n["folder"],privacy=n.get("privacy",1),
                             size=len(n["body"])) for n in notes],edges=links(notes))
 
 
@@ -130,7 +129,7 @@ def plan(q):
     if not sources or selected-{s["id"] for s in sources}:
         raise HTTPException(422,"候选范围过大，请减少对照资料")
     payload=json.dumps([str(mid),str(version),q.question,sources],ensure_ascii=False).encode()
-    return mid,dict(sources=sources,total=len(found),partial=len(parts)>len(sources),
+    return mid,dict(model=ai.model(mid)["model"],sources=sources,total=len(found),partial=len(parts)>len(sources),
                     signature=hmac.digest(ai.SIGNING_KEY,payload,"sha256").hex())
 
 
@@ -213,7 +212,7 @@ quote 从对应正文原封不动摘录 6 到 70 字，不要省略、改写或�
         if len(result)>24000:
             raise HTTPException(502,"回答过长，请缩小范围")
     if not done:
-        raise HTTPException(502,"Qwen 连接中断，请重试")
+        raise HTTPException(502,"默认模型连接中断，请重试")
     if p["signature"]!=plan(q)[1]["signature"]:
         raise HTTPException(409,"资料或权限已变化，结果已丢弃")
     raw,recovered=decode(result)

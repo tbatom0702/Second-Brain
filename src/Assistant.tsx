@@ -43,7 +43,7 @@ export function Assistant({
   const [session, clear] = useState(0);
   const models = config?.models.filter((m) => m.enabled) || [];
   const selected = models.find((m) =>
-    choice === null ? m.provider === "qwen3-8-27b" : m.id === choice,
+    choice === null ? m.id === config?.active : m.id === choice,
   );
   useEffect(() => {
     let active = true;

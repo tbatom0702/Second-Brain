@@ -444,7 +444,7 @@ export function Properties({ item }: { item: Entry }) {
         </label>
       </div>
       <small>
-        P0、P1 默认允许局域网 Qwen，P2 需逐篇授权 Qwen，P3
+        P0、P1 允许默认局域网模型，P2 需逐篇授权默认模型，P3
         禁止。保存后重新应用目录规则。L4、L5 需要本人确认。
       </small>
     </details>

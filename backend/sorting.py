@@ -14,9 +14,7 @@ from .catalog import FOLDERS
 router = APIRouter(prefix="/api/sorting")
 # 目录、标签、隐私变化均使审核快照失效，收藏和置顶不影响。
 STAMP = "md5((n.data-'star'-'pinned')::text)"
-ACCESS = """JOIN ai_access g ON n.id=g.note_id
- JOIN ai_models m ON (g.model_id IS NULL OR m.id=g.model_id)
- AND m.enabled AND m.provider='qwen3-8-27b' AND m.model='Qwen3.8-27B'"""
+from .gateway import ACCESS
 
 
 class Card(BaseModel):
@@ -46,9 +44,13 @@ def recommend(model, note, folders):
 键 title 是简洁中文知识标题；folder 必须原样复制一个完整候选路径；tags 是3到6个主题关键词数组；
 level 是整数，1 标准记录，2 结构化信息，3 有可复用价值的候选知识；
 body 是150到400字的中文知识卡片，分段写核心事实、待验证判断及可复用经验，不能把建议当成决议。
-quote 是正文中逐字连续摘录的10到60字证据，短文可更短；reason 是一句分类理由。
+source_line 是最能支持分类结论的原文片段编号，使用整数，必须从正文提供的编号中选择。reason 是一句分类理由。
 企业内部管理问题优先按经营用途归类。候选路径：\n"""+"\n".join(choices)
-    messages=[dict(role="system",content=prompt),dict(role="user",content=note["title"]+"\n"+note["body"])]
+    # 模型选证据编号，原文由本机截取，避免模型改写标点、空格或术语。
+    lines=[line[i:i+280].strip() for line in note["body"].splitlines()
+           for i in range(0,len(line),280) if line[i:i+280].strip()]
+    numbered="\n".join(f"[{i}] {text}" for i,text in enumerate(lines,1))
+    messages=[dict(role="system",content=prompt),dict(role="user",content=note["title"]+"\n"+numbered)]
     output, done = "", False
     for line in ai.generate(model,messages,"sorting:"+note["id"]):
         packet=json.loads(line)
@@ -60,7 +62,10 @@ quote 是正文中逐字连续摘录的10到60字证据，短文可更短；reas
         raise RuntimeError()
     result=json.loads(output[output.index("{"):output.rindex("}")+1])
     card=Card.model_validate(result)
-    quote=result["quote"].strip()
+    index=result.get("source_line")
+    if type(index) is not int or not 1<=index<=len(lines):
+        raise ValueError()
+    quote=lines[index-1]
     if card.folder not in choices or not quote or quote not in note["body"] or len(quote)>500:
         raise ValueError()
     tags=list(dict.fromkeys(t.strip() for t in card.tags if 0<len(t.strip())<=40))
@@ -69,14 +74,16 @@ quote 是正文中逐字连续摘录的10到60字证据，短文可更短；reas
     return {**card.model_dump(),"tags":tags,"quote":quote,"reason":str(result.get("reason",""))[:300]}
 
 
-def classify(ident, automatic=False):
+def classify(ident, automatic=False, expected=None):
     token=uuid4()
     with ai.connect() as db:
         folders=db.execute("SELECT folders FROM library FOR UPDATE").fetchone()[0]
-        row=db.execute(f"SELECT n.data,{STAMP},m.id FROM notes n {ACCESS} WHERE n.id=%s",(ident,)).fetchone()
+        row=db.execute(f"SELECT n.data,{STAMP},m.id,m.version FROM notes n {ACCESS} WHERE n.id=%s",(ident,)).fetchone()
         if not row:
-            raise HTTPException(403,"请检查 Qwen 是否启用以及当前文档读取权限")
-        note,stamp,mid=row
+            raise HTTPException(403,"请检查默认局域网模型是否启用以及当前文档读取权限")
+        note,stamp,mid,version=row
+        if expected and expected!=version:
+            raise HTTPException(409,"默认模型已变化，请重新确认")
         if not note["body"].strip() or len(note["body"])>24000:
             raise HTTPException(422,"需提供 1 至 24000 字符的正文，长文请拆分")
         if automatic and (note.get("privacy",1)>1 or not db.execute(
@@ -106,8 +113,8 @@ def classify(ident, automatic=False):
 
 
 @router.post("/{ident}/generate")
-def generate(ident:UUID):
-    return classify(ident)
+def generate(ident:UUID,version:UUID|None=None):
+    return classify(ident,expected=version)
 
 
 @router.get("")

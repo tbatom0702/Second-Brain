@@ -382,7 +382,7 @@ export default function Voice({
             <>
               <p>
                 优先使用微信随消息提供的文本。缺少文本时保留原音，支持手动填写或通过
-                OpenAI 的 gpt-transcribe 转写。局域网 Qwen
+                OpenAI 的 gpt-transcribe 转写。默认局域网模型
                 可在编辑器中推荐标题、标签与分类。
               </p>
               <form
