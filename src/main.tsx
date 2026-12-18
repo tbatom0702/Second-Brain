@@ -1,12 +1,17 @@
-import { Manager } from "./AI";
-import { organize, parents, levels, privacyNames, parseTags } from "./data";
+import { Suspense, lazy } from "react";
 import {
-  Directory,
-  FolderForm,
-  BatchForm,
-  Properties,
-  Attributes,
-} from "./Knowledge";
+  HistoryCompare,
+  Outline,
+  References,
+  imagePath,
+  noteKey,
+} from "./DocumentTools";
+import remarkGfm from "remark-gfm";
+import "./editor.css";
+const Writer = lazy(() => import("./Writer"));
+import { Manager } from "./AI";
+import { organize, parents, levels, privacyNames } from "./data";
+import { Directory, FolderForm, BatchForm, Attributes } from "./Knowledge";
 import { Pin } from "lucide-react";
 import "./ai.css";
 import { useState, useRef, useEffect } from "react";
@@ -42,17 +47,7 @@ import {
 } from "lucide-react";
 import { load, save, type Entry, type Library } from "./data";
 import { Assistant } from "./Assistant";
-import {
-  Sun,
-  Moon,
-  Ellipsis,
-  Maximize,
-  Minimize,
-  Network,
-  Bold,
-  Heading2,
-  Quote,
-} from "lucide-react";
+import { Sun, Moon, Ellipsis, Maximize, Minimize, Network } from "lucide-react";
 import "./style.css";
 
 const pages = ["全部知识", "收件箱", "我的收藏", "回收站"];
@@ -258,37 +253,13 @@ function App({ initial }: { initial: Library }) {
       lock(false);
     }
   }
-  function update(n: Entry, edit = false) {
+  function update(n: Entry) {
     const old = db.entries.find((v) => v.id === n.id);
-    if (
-      edit &&
-      (n.level ?? 0) >= 4 &&
-      !confirm("确认本人已审核这条" + levels[n.level!] + "并归档？")
-    )
-      return;
-    const next = {
-      ...n,
-      created: old?.created ?? old?.at ?? n.at,
-      title: n.title.trim(),
-      at: edit ? Date.now() : n.at,
-    };
-    if (edit && (!next.title || (!next.body.trim() && !next.file)))
-      return warn("请填写标题和正文，或附上文件。");
     commit(
-      {
-        ...db,
-        entries: [next, ...db.entries.filter((v) => v.id !== n.id)],
-        history: edit && old ? [old, ...db.history] : db.history,
-      },
+      { ...db, entries: [n, ...db.entries.filter((x) => x.id !== n.id)] },
       () => {
-        if (edit) {
-          nav(0);
-          open();
-          read(next);
-        } else {
-          if (old?.trash !== next.trash) choose("");
-          open();
-        }
+        if (old?.trash !== n.trash) choose("");
+        open();
       },
     );
   }
@@ -352,16 +323,14 @@ function App({ initial }: { initial: Library }) {
     doc?.folder ? parents(doc.folder) : [],
   );
   const [extra, more] = useState(false);
-  const editor = useRef<HTMLTextAreaElement>(null);
+
   const viewport = useRef<HTMLDivElement>(null);
-  const [preview, render] = useState(false);
+
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.setItem("theme", dark ? "dark" : "light");
   }, [dark]);
-  useEffect(() => {
-    if (modal === "编辑") render(false);
-  }, [modal]);
+
   useEffect(() => {
     viewport.current?.scrollTo(0, 0);
     more(false);
@@ -423,25 +392,6 @@ function App({ initial }: { initial: Library }) {
   function find() {
     nav(0);
     requestAnimationFrame(() => search.current?.focus());
-  }
-  function insert(mark: string, end = "") {
-    const el = editor.current;
-    if (!el) return;
-    const a = el.selectionStart,
-      b = el.selectionEnd;
-    pick({
-      ...item,
-      body:
-        item.body.slice(0, a) +
-        mark +
-        item.body.slice(a, b) +
-        end +
-        item.body.slice(b),
-    });
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(a + mark.length, b + mark.length);
-    });
   }
   async function mutate(payload: object, dest = "") {
     if (busy) return;
@@ -773,23 +723,56 @@ function App({ initial }: { initial: Library }) {
                   {doc.body.replace(/\s/g, "").length} 字
                 </div>
                 <Attributes n={doc} />
+                <Outline
+                  body={doc.body}
+                  go={(line) => jump({ id: doc.id, line })}
+                />
                 {doc.file && <Preview file={doc.file} />}
                 <div className="prose">
                   <Markdown
+                    remarkPlugins={[remarkGfm]}
                     rehypePlugins={[annotateLines]}
                     skipHtml
                     components={{
-                      img: () => null,
-                      a: ({ href, children }) => (
-                        <a href={href} target="_blank" rel="noreferrer">
-                          {children}
-                        </a>
-                      ),
+                      img: ({ src, alt }) =>
+                        typeof src === "string" && imagePath.test(src) ? (
+                          <img src={src} alt={alt || "插图"} loading="lazy" />
+                        ) : (
+                          <small>已阻止外部图片</small>
+                        ),
+                      a: ({ href, children }) => {
+                        const id = noteKey(href);
+                        const target = active.find((n) => n.id === id);
+                        return id ? (
+                          target ? (
+                            <a
+                              href={href}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                read(target);
+                              }}
+                            >
+                              {target.title}
+                            </a>
+                          ) : (
+                            <span title="目标已移入回收站">
+                              {children}（不可用）
+                            </span>
+                          )
+                        ) : (
+                          <a href={href} target="_blank" rel="noreferrer">
+                            {children}
+                          </a>
+                        );
+                      },
                     }}
                   >
                     {doc.body}
                   </Markdown>
                 </div>
+                {!doc.trash && (
+                  <References doc={doc} entries={active} read={read} />
+                )}
                 {!!related.length && !doc.trash && (
                   <div className="related">
                     <small>
@@ -1006,19 +989,17 @@ function App({ initial }: { initial: Library }) {
         )}
       </div>
       <dialog
+        className={modal === "编辑" ? "writeModal" : ""}
         ref={dialog}
         onCancel={(e) => {
           e.preventDefault();
           if (!busy && modal !== "编辑") open();
         }}
       >
-        <div className="head">
-          <strong>
-            {modal === "编辑"
-              ? item.title
-                ? "编辑记录"
-                : "新建笔记"
-              : modal === "分类"
+        {modal !== "编辑" && (
+          <div className="head">
+            <strong>
+              {modal === "分类"
                 ? path
                   ? "管理目录 · " + path
                   : "新建目录"
@@ -1031,137 +1012,36 @@ function App({ initial }: { initial: Library }) {
                       : modal === "历史"
                         ? "历史版本"
                         : item.folder || "未分类"}
-          </strong>
-          <button
-            disabled={busy}
-            title="关闭"
-            onClick={() => {
-              if (modal !== "编辑" || confirm("放弃未保存的编辑？")) open();
-            }}
-          >
-            <X size={20} />
-          </button>
-        </div>
+            </strong>
+            <button
+              disabled={busy}
+              title="关闭"
+              onClick={() => {
+                open();
+              }}
+            >
+              <X size={20} />
+            </button>
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         {modal === "编辑" && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const fd = new FormData(e.currentTarget);
-              const tags = parseTags(String(fd.get("tags")));
-              if (tags.length > 40 || tags.some((t) => [...t].length > 40))
-                return warn("每篇最多 40 个标签，每个不超过 40 字");
-              update(
-                {
-                  ...item,
-                  tags,
-                  source: String(fd.get("source")).trim(),
-                  privacy: Number(fd.get("privacy")),
-                  level: Number(fd.get("level")),
-                },
-                true,
-              );
-            }}
-          >
-            <input
-              aria-label="标题"
-              value={item.title}
-              placeholder="笔记标题"
-              onChange={(e) => pick({ ...item, title: e.target.value })}
+          <Suspense fallback={<p>加载编辑器…</p>}>
+            <Writer
+              db={db}
+              initial={item}
+              commit={set}
+              finish={(n) => {
+                open();
+                if (n) {
+                  nav(0);
+                  read(n);
+                }
+              }}
             />
-            <select
-              aria-label="分类"
-              value={item.folder}
-              onChange={(e) => pick({ ...item, folder: e.target.value })}
-            >
-              <option value="">未分类 · 收件箱</option>
-              {db.folders.map((f) => (
-                <option key={f}>{f}</option>
-              ))}
-            </select>
-            <Properties item={item} />
-            <div className="format">
-              {!preview && (
-                <>
-                  <button
-                    title="二级标题"
-                    type="button"
-                    onClick={() => insert("## ")}
-                  >
-                    <Heading2 />
-                  </button>
-                  <button
-                    title="加粗"
-                    type="button"
-                    onClick={() => insert("**", "**")}
-                  >
-                    <Bold />
-                  </button>
-                  <button
-                    title="项目列表"
-                    type="button"
-                    onClick={() => insert("- ")}
-                  >
-                    <List />
-                  </button>
-                  <button
-                    title="引用"
-                    type="button"
-                    onClick={() => insert("> ")}
-                  >
-                    <Quote />
-                  </button>
-                </>
-              )}
-              <span className="spacer" />
-              <button type="button" onClick={() => render(!preview)}>
-                {preview ? "继续编辑" : "预览"}
-              </button>
-            </div>
-            {preview ? (
-              <div className="prose draft">
-                <Markdown
-                  skipHtml
-                  components={{
-                    img: () => null,
-                    a: ({ children }) => <span>{children}</span>,
-                  }}
-                >
-                  {item.body}
-                </Markdown>
-              </div>
-            ) : (
-              <textarea
-                ref={editor}
-                value={item.body}
-                placeholder="写下你的想法，支持 Markdown…"
-                onChange={(e) => pick({ ...item, body: e.target.value })}
-              />
-            )}
-            {item.file && <small>附件 · {item.file.name}</small>}
-            <button className="primary" disabled={busy}>
-              保存
-            </button>
-          </form>
+          </Suspense>
         )}
-        {modal === "历史" && (
-          <>
-            <button onClick={() => open()}>返回当前版本</button>
-            {!db.history.some((h) => h.id === item.id) && <p>尚无历史版本。</p>}
-            {db.history
-              .filter((h) => h.id === item.id)
-              .map((h, i) => (
-                <details key={i}>
-                  <summary>
-                    {new Date(h.at).toLocaleString("zh-CN")} · {h.title}
-                  </summary>
-                  <small>{h.folder || "收件箱"}</small>
-                  <Attributes n={h} />
-                  <pre>{h.body}</pre>
-                </details>
-              ))}
-          </>
-        )}
+        {modal === "历史" && <HistoryCompare doc={item} history={db.history} />}
         {modal === "分类" && (
           <FolderForm
             path={path}

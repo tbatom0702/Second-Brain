@@ -23,6 +23,14 @@ def check():
             binary = b"test attachment"
             digest = client.post("/api/files",files={"file":("sample.txt",binary)}).json()["digest"]
             assert client.get("/api/files/"+digest).content == binary
+            assert client.get("/api/images/"+digest).status_code == 415
+            assert client.get("/api/images/"+"0"*64).status_code == 404
+            for header, mime in [(b"\x89PNG\r\n\x1a\n","image/png"),
+                                 (b"\xff\xd8\xff","image/jpeg"),(b"RIFF1234WEBP","image/webp")]:
+                key = client.post("/api/files",files={"file":("sample.bin",header)}).json()["digest"]
+                image = client.get("/api/images/"+key)
+                assert image.headers["content-type"] == mime and image.content == header
+                assert image.headers["x-content-type-options"] == "nosniff"
             n = dict(id=str(uuid4()),title="同名笔记",body="最早正文",at=1,folder="知识",file=dict(digest=digest,name="附件.txt",type="text/plain"))
             v = dict(n,body="旧版")
             def send(action, revision, **kwargs):

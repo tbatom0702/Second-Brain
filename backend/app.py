@@ -93,6 +93,25 @@ def download(digest: str):
                     headers={"Content-Disposition": "attachment"})
 
 
+@app.get("/api/images/{digest}")
+def inline_image(digest: str):
+    # 只在同源页面内展示经过文件头检查的位图，不直接展示 HTML 或 SVG。
+    with connect() as db:
+        row = db.execute("SELECT content FROM attachments WHERE digest=%s", (digest,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    raw = row[0]
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif raw.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        raise HTTPException(415)
+    return Response(raw, media_type=mime, headers={"Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
 @app.get("/api/library")
 def library():
     with connect() as db:

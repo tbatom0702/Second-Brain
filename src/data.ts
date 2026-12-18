@@ -121,7 +121,7 @@ async function api<T>(path: string, body?: FormData | object): Promise<T> {
   }
   return res.json();
 }
-async function storeNote(n: Entry): Promise<Entry> {
+export async function storeNote(n: Entry): Promise<Entry> {
   if (!(n.file instanceof File)) return n;
   const body = new FormData();
   body.append("file", n.file);
