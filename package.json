@@ -2,7 +2,7 @@
   "name": "second-brain",
   "type": "module",
   "private": true,
-  "version": "0.5.10",
+  "version": "0.5.11",
   "scripts": {
     "dev": "vite build --watch",
     "build": "tsc --noEmit && vite build",

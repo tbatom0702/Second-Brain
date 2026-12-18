@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS versions (
 CREATE INDEX IF NOT EXISTS versions_by_note ON versions(note_id,seq DESC);
 GRANT SELECT,INSERT,UPDATE ON library,notes TO brain_web;
 ALTER TABLE library ADD COLUMN IF NOT EXISTS routes jsonb;
+ALTER TABLE library ADD COLUMN IF NOT EXISTS catalog_version int NOT NULL DEFAULT 0;
 GRANT SELECT,INSERT ON versions,attachments TO brain_web;
 GRANT USAGE ON SEQUENCE versions_seq_seq TO brain_web;
 CREATE TABLE IF NOT EXISTS ai_models (

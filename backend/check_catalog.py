@@ -2,6 +2,42 @@ from uuid import uuid4
 from unittest.mock import patch
 from .catalog import migrate, RAW, FOLDERS
 from . import voice
+from psycopg.types.json import Jsonb
+from .catalog import TECH, STUDY, LEARNING, AI, DEV
+
+
+def check_merge(connect):
+    with connect() as db:
+        branch=TECH+"/AI 模型/历史"
+        reading=STUDY+"/阅读笔记"
+        folders=["02 · 商业经营","03 · 投资与财富",TECH,TECH+"/AI 模型",branch,
+                 TECH+"/软件开发",STUDY,reading,STUDY+"/课程学习"]
+        db.execute("UPDATE library SET folders=%s,routes=%s,catalog_version=0",
+                   (folders,Jsonb({"微信文件":branch,"网页收藏":reading})))
+        for path,mode in [(TECH,"manual"),(STUDY,"block"),(reading,"auto"),(branch,"manual")]:
+            db.execute("INSERT INTO ai_folder_policy VALUES (%s,%s)",(path,mode))
+        mid=db.execute("SELECT id FROM ai_models WHERE provider='qwen3-8-27b'").fetchone()[0]
+        ids=[]
+        for path in (branch,reading,STUDY+"/课程学习",TECH+"/软件开发",STUDY):
+            ident=uuid4()
+            ids.append(ident)
+            n=dict(id=str(ident),title="迁移测试",folder=path,at=42,privacy=1,trash=False,body="原文")
+            db.execute("INSERT INTO notes(id,data) VALUES (%s,%s)",(ident,Jsonb(n)))
+        db.execute("INSERT INTO ai_allowed VALUES (%s,42,%s)",(ids[0],mid))
+        db.execute("INSERT INTO ai_denied VALUES (%s)",(ids[3],))
+        def snapshot():
+            return db.execute("SELECT revision,folders,routes FROM library").fetchone()
+        rev=snapshot()[0]
+        migrate(db)
+        result=snapshot()
+        migrate(db)
+        assert result==snapshot() and result[0]==rev+1
+        assert result[1][:2]==folders[:2] and TECH not in result[1] and STUDY not in result[1]
+        assert result[2]=={"微信文件":AI+"/AI 模型/历史","网页收藏":LEARNING+"/阅读笔记"}
+        assert db.execute("SELECT data->>'folder' FROM notes WHERE id=%s",(ids[3],)).fetchone()[0]==DEV+"/软件开发"
+        assert set(db.execute("SELECT note_id FROM ai_access WHERE note_id=ANY(%s)",(ids,)).fetchall())=={(ids[0],),(ids[1],)}
+        assert db.execute("SELECT mode FROM ai_folder_policy WHERE folder=%s",(LEARNING+"/课程学习",)).fetchone()==("block",)
+        db.rollback()
 
 
 def check_catalog(client,connect):
@@ -19,6 +55,7 @@ def check_catalog(client,connect):
     assert after["revision"]==before["revision"]+1
     assert len(set(FOLDERS))==len(FOLDERS) and len(after["routes"])==14
     assert set(FOLDERS)<=set(after["folders"])
+    check_merge(connect)
     assert [{**n,"folder":""} for n in before["entries"]]==[{**n,"folder":""} for n in after["entries"]]
     assert any(n["folder"]==RAW+"微信语音" for n in after["entries"])
     routes=after["routes"]
