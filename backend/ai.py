@@ -271,6 +271,9 @@ def generate(m,messages,kind):
         except Exception:
             raise ValueError("密钥不可用")
         body=dict(model=m["model"],messages=messages,stream=True,stream_options={"include_usage":True})
+        if provider==LAN_PROVIDER and kind=="discovery":
+            from .discovery import FORMAT
+            body.update(response_format=FORMAT,temperature=0,chat_template_kwargs={"enable_thinking":False})
         if provider=="OpenAI":
             body["store"]=False
         received=False

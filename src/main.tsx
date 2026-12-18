@@ -13,6 +13,7 @@ const Reviews = lazy(() => import("./Reviews"));
 const Voice = lazy(() => import("./Voice"));
 const Parsing = lazy(() => import("./Parsing"));
 const Sorting = lazy(() => import("./Sorting"));
+const Discovery = lazy(() => import("./Discovery"));
 import { Manager } from "./AI";
 import { AssistTools } from "./AssistTools";
 import { organize, parents, levels, privacyNames } from "./data";
@@ -618,6 +619,13 @@ function App({ initial }: { initial: Library }) {
             />
           </nav>
           <footer>
+            <button
+              className="aiSettings"
+              onClick={() => open("语义检索与知识图谱")}
+            >
+              <Network />
+              语义检索与知识图谱
+            </button>
             <button className="aiSettings" onClick={() => open("智能归档中心")}>
               <FolderTree />
               智能归档中心
@@ -798,6 +806,15 @@ function App({ initial }: { initial: Library }) {
                   {doc.body.replace(/\s/g, "").length} 字
                 </div>
                 <Attributes n={doc} />
+                {!doc.trash && doc.body.trim() && (
+                  <button
+                    className="accent"
+                    onClick={() => open("关联知识", doc)}
+                  >
+                    <Network />
+                    关联知识
+                  </button>
+                )}
                 {!doc.trash && !doc.source?.startsWith("智能归档 ") && (
                   <button
                     className="accent"
@@ -1132,6 +1149,8 @@ function App({ initial }: { initial: Library }) {
                           "解析中心",
                           "解析结果",
                           "智能归档中心",
+                          "语义检索与知识图谱",
+                          "关联知识",
                           "智能分类",
                         ].includes(modal)
                       ? modal
@@ -1162,6 +1181,34 @@ function App({ initial }: { initial: Library }) {
             save={mutate}
             busy={busy}
           />
+        )}
+        {["关联知识", "语义检索与知识图谱"].includes(modal) && (
+          <Suspense fallback={<p>正在构建图谱…</p>}>
+            <Discovery
+              initial={modal === "关联知识" ? item.id : undefined}
+              read={async (id, line, quote) => {
+                const latest = await load();
+                const target = latest.entries.find(
+                  (n) => n.id === id && !n.trash,
+                );
+                if (!target) throw Error("来源已移除，请刷新");
+                if (
+                  line &&
+                  quote &&
+                  !target.body
+                    .split("\n")
+                    .slice(line - 1, line + quote.split("\n").length - 1)
+                    .join("\n")
+                    .includes(quote)
+                )
+                  throw Error("引用段落已改变，请重新检索。");
+                set(latest);
+                open();
+                nav(0);
+                read(target, line);
+              }}
+            />
+          </Suspense>
         )}
         {(modal === "智能归档中心" || modal === "智能分类") && (
           <Suspense fallback={<p>加载分类建议…</p>}>
